@@ -12,6 +12,7 @@ import { createClient } from '@/shared/lib/supabase/server';
 // import { getAppUserByAuthId, isOperationsRoleName } from '@/shared/lib/auth';
 import { getAppUserByAuthId, homePageFor } from '@/shared/lib/auth';
 import { setCachedProfile } from '@/shared/lib/auth/profile-cache';
+import { AuthService } from '../services/auth.service';
 import { loginSchema, type LoginFormData } from '../lib/schemas';
 
 // ============================================
@@ -81,6 +82,9 @@ export async function loginAction(data: LoginFormData): Promise<LoginResult | vo
     const appUser = await getAppUserByAuthId(user.id);
     if (appUser) {
       await setCachedProfile(appUser);
+      // Dec 1 2026: Users page "Last Login" was always "Never" - nothing wrote it.
+      // updateLastLogin never throws, so a failure here cannot block the login.
+      await AuthService.updateLastLogin(appUser.id);
 
       // Check if user is a supplier - redirect to supplier portal
       // if (appUser.supplierId) {
