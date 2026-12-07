@@ -7,6 +7,7 @@
 #   disk    - every path in DISK_PATHS below DISK_WARN_PCT % used
 #   memory  - RAM used below MEM_WARN_PCT %
 #   cpu     - 5-minute load average below CPU_WARN_PCT % of the CPU cores
+#             (emailed only if still high 5 min later - see CONFIRM_CHECKS)
 #   backup  - last good DB backup newer than BACKUP_MAX_AGE_HOURS
 #
 # Sends ONE email when a problem starts, a reminder every ALERT_REPEAT_HOURS
@@ -48,14 +49,23 @@ if [[ -z "${APP_HEALTH_URL:-}" ]]; then
   fi
 fi
 DISK_PATHS="${DISK_PATHS:-/}"
-DISK_WARN_PCT="${DISK_WARN_PCT:-80}"
+# Dec 3 2026: limits raised (were disk 80, cpu 90); memory stays 90
+DISK_WARN_PCT="${DISK_WARN_PCT:-90}"
 MEM_WARN_PCT="${MEM_WARN_PCT:-90}"
-CPU_WARN_PCT="${CPU_WARN_PCT:-90}"
+CPU_WARN_PCT="${CPU_WARN_PCT:-95}"
 BACKUP_STATUS_FILE="${BACKUP_STATUS_FILE:-/var/backups/gesher-db/last-success.txt}"
 BACKUP_MAX_AGE_HOURS="${BACKUP_MAX_AGE_HOURS:-30}"
 ALERT_REPEAT_HOURS="${ALERT_REPEAT_HOURS:-6}"
 STATE_DIR="${STATE_DIR:-/var/lib/gesher-monitor}"
 SERVER_NAME="${SERVER_NAME:-$(hostname)}"
+# Dec 3 2026: checks named here are written to the log only, never emailed.
+# High CPU load with the app still answering is not an outage. If the app stops
+# answering, the "app" check still sends its email.
+# LOG_ONLY_CHECKS="${LOG_ONLY_CHECKS:-cpu}"
+LOG_ONLY_CHECKS="${LOG_ONLY_CHECKS:-none}"
+# Dec 3 2026: checks named here are emailed only when the NEXT run (5 min later)
+# still finds the problem. A short spike that clears by then is only logged.
+CONFIRM_CHECKS="${CONFIRM_CHECKS:-cpu}"
 
 for n in DISK_WARN_PCT MEM_WARN_PCT CPU_WARN_PCT BACKUP_MAX_AGE_HOURS ALERT_REPEAT_HOURS; do
   if ! [[ "${!n}" =~ ^[0-9]+$ ]] || (( ${!n} < 1 )); then
@@ -120,17 +130,29 @@ report() {   # $1 check name, $2 ok|problem, $3 message
   if [[ "$state" == "ok" ]]; then
     if [[ -f "$file" ]]; then
       local since
+      # second line 0 = still waiting for the confirming run, nothing was emailed
+      if [[ "$(sed -n 2p "$file")" == "0" ]]; then
+        rm -f -- "$file"
+        log "CLEARED $name before any email - $msg"
+        return
+      fi
       since=$(head -n1 "$file" 2>/dev/null || echo "$NOW")
-      RECOVERED+=("$name: $msg (was down $(( (NOW - since) / 60 )) min)")
+      [[ " $LOG_ONLY_CHECKS " == *" $name "* ]] || RECOVERED+=("$name: $msg (was down $(( (NOW - since) / 60 )) min)")
       rm -f -- "$file"
       log "RECOVERED $name - $msg"
     fi
     return
   fi
 
-  if [[ ! -f "$file" ]]; then
-    printf '%s\n%s\n' "$NOW" "$NOW" > "$file"
-    NEW_PROBLEMS+=("$name: $msg")
+  if [[ ! -f "$file" && " $CONFIRM_CHECKS " == *" $name "* ]]; then
+    printf '%s\n0\n' "$NOW" > "$file"
+    log "WAITING $name - $msg (email only if still a problem on the next run)"
+  elif [[ ! -f "$file" || "$(sed -n 2p "$file")" == "0" ]]; then
+    # a confirming run keeps the time the problem was first seen
+    local first=$NOW
+    [[ -f "$file" ]] && first=$(sed -n 1p "$file")
+    printf '%s\n%s\n' "$first" "$NOW" > "$file"
+    [[ " $LOG_ONLY_CHECKS " == *" $name "* ]] || NEW_PROBLEMS+=("$name: $msg")
     log "PROBLEM $name - $msg"
   else
     local since last
@@ -138,7 +160,7 @@ report() {   # $1 check name, $2 ok|problem, $3 message
     last=$(sed -n 2p "$file")
     if (( NOW - last >= ALERT_REPEAT_HOURS * 3600 )); then
       printf '%s\n%s\n' "$since" "$NOW" > "$file"
-      REMINDERS+=("$name: $msg (since $(date -d "@$since" '+%Y-%m-%d %H:%M %Z'))")
+      [[ " $LOG_ONLY_CHECKS " == *" $name "* ]] || REMINDERS+=("$name: $msg (since $(date -d "@$since" '+%Y-%m-%d %H:%M %Z'))")
       log "STILL $name - $msg"
     fi
   fi

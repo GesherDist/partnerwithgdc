@@ -176,7 +176,9 @@ command -v "$PG_RESTORE_BIN" >/dev/null
 if [[ "${SKIP_DRIVE:-0}" != "1" ]]; then command -v "$RCLONE_BIN" >/dev/null; fi
 log "$("$PG_DUMP_BIN" --version)"
 
-STAMP="$(date +%Y-%m-%d_%H%M)"
+# One name per day (no time in it): a second run on the same day simply
+# replaces that day's backup instead of leaving an extra file behind.
+STAMP="$(date +%Y-%m-%d)"
 NAME="gesher_db_${STAMP}.dump"
 FINAL="$BACKUP_DIR/daily/$NAME"
 PARTIAL="$BACKUP_DIR/daily/.${NAME}.partial"
@@ -272,8 +274,20 @@ prune_local() {   # $1 folder, $2 days (0 = folder not used, skip)
 }
 prune_drive() {   # $1 folder, $2 days (0 = folder not used, skip)
   (( $2 > 0 )) || return 0
-  "$RCLONE_BIN" delete "${RCLONE_REMOTE%/}/$1" --min-age "$(( $2 * 24 - 1 ))h" --include 'gesher_db_*' --retries 3     --drive-use-trash="${DRIVE_USE_TRASH:-false}"   # delete for good, not to the Drive trash
-  log "Drive $1: removed files $2 days or older"
+  local rc=0
+  # --drive-skip-shortcuts: a Drive shortcut whose target file is already gone
+  #   is listed like a normal file, and deleting it then fails with
+  #   "Error 404: File not found: <id>, notFound".
+  "$RCLONE_BIN" delete "${RCLONE_REMOTE%/}/$1" \
+    --min-age "$(( $2 * 24 - 1 ))h" --include 'gesher_db_*' --retries 3 \
+    --drive-skip-shortcuts \
+    --drive-use-trash="${DRIVE_USE_TRASH:-false}" || rc=$?   # delete for good, not to the Drive trash
+  if (( rc == 0 )); then
+    log "Drive $1: removed files $2 days or older"
+  else
+    log "WARNING: Drive $1 cleanup failed (rclone exit $rc) - today's backup is uploaded and safe, only old Drive files stayed"
+  fi
+  return "$rc"
 }
 
 STEP="retention (server)"
@@ -282,11 +296,27 @@ prune_local weekly  "$KEEP_WEEKLY_DAYS"
 prune_local monthly "$KEEP_MONTHLY_DAYS"
 find "$BACKUP_DIR/logs" -maxdepth 1 -type f -name 'backup-*.log' -mtime +400 -delete
 
+# Cleaning up old Drive files is housekeeping, not the backup itself: when it
+# fails the run still counts as a success (today's dump is saved and uploaded)
+# and a WARNING email goes out instead of a FAILED one. DRIVE_PRUNE_STRICT=1
+# brings back the old behaviour (whole run fails).
+DRIVE_PRUNE_FAILED=""
 if [[ "${SKIP_DRIVE:-0}" != "1" ]]; then
   STEP="retention (Drive)"
-  prune_drive daily   "$KEEP_DAILY_DAYS"
-  prune_drive weekly  "$KEEP_WEEKLY_DAYS"
-  prune_drive monthly "$KEEP_MONTHLY_DAYS"
+  for folder in daily weekly monthly; do
+    case "$folder" in
+      daily)   days="$KEEP_DAILY_DAYS" ;;
+      weekly)  days="$KEEP_WEEKLY_DAYS" ;;
+      monthly) days="$KEEP_MONTHLY_DAYS" ;;
+    esac
+    if ! prune_drive "$folder" "$days"; then
+      DRIVE_PRUNE_FAILED+="$folder "
+      if [[ "${DRIVE_PRUNE_STRICT:-0}" == "1" ]]; then
+        log "DRIVE_PRUNE_STRICT=1 - treating the Drive cleanup error as a failure"
+        false
+      fi
+    fi
+  done
 fi
 
 # ----------------------------------------------------------------------------
@@ -295,7 +325,21 @@ fi
 STEP="done"
 date '+%Y-%m-%d %H:%M:%S %Z' > "$BACKUP_DIR/last-success.txt"
 heartbeat ""
-if [[ "${ALERT_ON_SUCCESS:-0}" == "1" ]]; then
+if [[ -n "$DRIVE_PRUNE_FAILED" ]]; then
+  send_alert "[Gesher DB backup] WARNING on $SERVER_NAME - Drive cleanup" \
+"Today's backup was taken, checked and uploaded to Google Drive - nothing is
+lost. Only the cleanup of OLD files on Google Drive failed, so Drive keeps
+more than $KEEP_DAILY_DAYS days of backups until this is sorted out.
+
+Server:     $SERVER_NAME
+Folder(s):  $DRIVE_PRUNE_FAILED
+Backup:     $NAME ($TABLES tables with data)
+Time:       $(date '+%Y-%m-%d %H:%M:%S %Z')
+Log:        $LOG_FILE
+
+Last log lines:
+$(tail -n 20 "$LOG_FILE" 2>/dev/null)"
+elif [[ "${ALERT_ON_SUCCESS:-0}" == "1" ]]; then
   send_alert "[Gesher DB backup] OK on $SERVER_NAME" "Backup $NAME saved ($TABLES tables). Copies: ${COPIES[*]}."
 fi
-log "===== Backup finished OK: $NAME ====="
+log "===== Backup finished OK: $NAME =====${DRIVE_PRUNE_FAILED:+ (with a Drive cleanup warning)}"

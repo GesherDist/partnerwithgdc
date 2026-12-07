@@ -99,6 +99,13 @@ load_app_env() {
     fi
   fi
   : "${ALERT_EMAIL_FROM:=$(app_env_value SMTP_FROM_EMAIL "$file")}"
+  # Dec 7 2026: show the company as the sender, not whoever owns the mailbox.
+  # From becomes: "Gesher Distribution" <accounting@...>  (SMTP_FROM_NAME, like the app)
+  : "${ALERT_EMAIL_FROM_NAME:=$(app_env_value SMTP_FROM_NAME "$file")}"
+  : "${ALERT_EMAIL_FROM_NAME:=Gesher Distribution}"
+  if [[ -n "$ALERT_EMAIL_FROM" && -n "$ALERT_EMAIL_FROM_NAME" && "$ALERT_EMAIL_FROM" != *"<"* ]]; then
+    ALERT_EMAIL_FROM="\"$ALERT_EMAIL_FROM_NAME\" <$ALERT_EMAIL_FROM>"
+  fi
   # : "${ALERT_EMAIL_TO:=$(app_env_value SUPPORT_EMAIL "$file")}"
   # Nov 25 2026: ALERT_EMAIL_TO in the app .env (comma-separated) wins; else SUPPORT_EMAIL
   : "${ALERT_EMAIL_TO:=$(app_env_value ALERT_EMAIL_TO "$file")}"
@@ -109,5 +116,6 @@ load_app_env() {
   APP_PUBLIC_URL=${app_url%/}
 
   export DB_HOST DB_PORT DB_NAME DB_USER PGPASSWORD PGSSLMODE \
-         POSTMARK_SERVER_TOKEN ALERT_EMAIL_FROM ALERT_EMAIL_TO APP_PUBLIC_URL APP_ENV_FILE_USED
+         POSTMARK_SERVER_TOKEN ALERT_EMAIL_FROM ALERT_EMAIL_FROM_NAME ALERT_EMAIL_TO \
+         APP_PUBLIC_URL APP_ENV_FILE_USED
 }
