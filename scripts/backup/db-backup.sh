@@ -275,13 +275,17 @@ prune_local() {   # $1 folder, $2 days (0 = folder not used, skip)
 prune_drive() {   # $1 folder, $2 days (0 = folder not used, skip)
   (( $2 > 0 )) || return 0
   local rc=0
+  # --drive-use-trash=true (Dec 7 2026): the files in this Drive folder are not
+  #   OWNED by the rclone account, and a permanent delete (files.delete) needs
+  #   ownership - Google answers "Error 404: File not found: <id>, notFound".
+  #   Moving to the trash only needs edit access and works. Drive empties the
+  #   trash by itself after 30 days. DRIVE_USE_TRASH=false for the old way.
   # --drive-skip-shortcuts: a Drive shortcut whose target file is already gone
-  #   is listed like a normal file, and deleting it then fails with
-  #   "Error 404: File not found: <id>, notFound".
+  #   is listed like a normal file, and deleting it then fails the same way.
   "$RCLONE_BIN" delete "${RCLONE_REMOTE%/}/$1" \
     --min-age "$(( $2 * 24 - 1 ))h" --include 'gesher_db_*' --retries 3 \
     --drive-skip-shortcuts \
-    --drive-use-trash="${DRIVE_USE_TRASH:-false}" || rc=$?   # delete for good, not to the Drive trash
+    --drive-use-trash="${DRIVE_USE_TRASH:-true}" || rc=$?
   if (( rc == 0 )); then
     log "Drive $1: removed files $2 days or older"
   else
