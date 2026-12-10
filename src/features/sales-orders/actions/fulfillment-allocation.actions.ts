@@ -543,7 +543,8 @@ export async function getSellablePurchaseOrderLines(
       .in('sales_orders.status', ['draft', 'pending', 'confirmed', 'processing'])
       // Customer orders only (C-SO...). Internal shipment orders (SO26000xx)
       // already belong to their own container and must not be offered here.
-      .like('sales_orders.order_number', 'C-SO%')
+      // Dec 10 2026: filtered below with the customer order prefixes from
+      // Settings > Document Numbers (was .like('sales_orders.order_number', 'C-SO%'))
       .is('sales_orders.deleted_at', null);
     if (soError) {
       return { success: false, error: soError.message };
@@ -562,12 +563,16 @@ export async function getSellablePurchaseOrderLines(
       }
     }
 
+    const { getKnownPrefixes } = await import('@/features/document-numbers/services/document-number.service');
+    const { isCustomerOrderNumber } = await import('@/features/document-numbers/lib/derive');
+    const customerOrderPrefixes = await getKnownPrefixes('sales_order');
+
     const lines: SellablePurchaseOrderLine[] = [];
     for (const item of (soItems || []) as Array<Record<string, unknown>>) {
       const so = (Array.isArray(item.sales_orders) ? item.sales_orders[0] : item.sales_orders) as
         | { id: string; order_number: string; status: string; customer_po_number: string | null; customers: { name: string } | { name: string }[] | null }
         | null;
-      if (!so) {
+      if (!so || !isCustomerOrderNumber(so.order_number, customerOrderPrefixes)) {
         continue;
       }
       const customer = Array.isArray(so.customers) ? so.customers[0] : so.customers;

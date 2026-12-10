@@ -15,7 +15,9 @@ import { toast } from 'sonner';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { ORDER_SERIES } from '@/shared/lib/global-data';
+// import { ORDER_SERIES } from '@/shared/lib/global-data';
+// Order series list from Settings > Order Series (Dec 10 2026)
+import { useOrderSeries } from '@/features/order-series/hooks/useOrderSeries';
 
 import { getProductCycleCosts, saveProductCycleCost } from '../actions';
 
@@ -31,6 +33,7 @@ function formatCurrency(cents: number): string {
 }
 
 export function ProductCycleCosts({ productId, baseCost, canEdit }: ProductCycleCostsProps) {
+  const orderSeriesList = useOrderSeries();
   const [costs, setCosts] = useState<Record<string, number>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -111,7 +114,8 @@ export function ProductCycleCosts({ productId, baseCost, canEdit }: ProductCycle
           </div>
         ) : (
           <div className="divide-y rounded-md border">
-            {ORDER_SERIES.map((series) => {
+            {/* Active series, plus inactive ones that still have a cost */}
+            {orderSeriesList.filter((series) => series.isActive || costs[series.code] !== undefined).map((series) => {
               const cost = costs[series.code];
               const isEditing = editing === series.code;
               return (

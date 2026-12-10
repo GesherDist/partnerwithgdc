@@ -16,7 +16,9 @@ import { getCurrentUser, hasPermission } from '@/shared/lib/auth';
 import type { AppUser } from '@/shared/stores/auth.store';
 import type { POListParams, SupplierSummary } from '../types';
 import { productCycleCostRepository } from '@/features/products/repositories/product-cycle-cost.repository';
-import { ORDER_SERIES } from '@/shared/lib/global-data';
+// import { ORDER_SERIES } from '@/shared/lib/global-data';
+// Order series list from Settings > Order Series (Dec 10 2026)
+import { isKnownOrderSeries } from '@/features/order-series/services/order-series.service';
 import type {
   CreatePOInput,
   UpdatePOInput,
@@ -395,12 +397,17 @@ export async function findReceivablePurchaseOrderId(rowId: string): Promise<Acti
     .eq('purchase_order_id', poId)
     .limit(10);
 
-  // Check if any allocation has a C-SO (order_number starts with "C-SO")
+  // Check if any allocation has a C-SO (order_number starts with "C-SO", or a
+  // customer order prefix set in Settings > Document Numbers, Dec 10 2026)
+  const { getKnownPrefixes } = await import('@/features/document-numbers/services/document-number.service');
+  const { isCustomerOrderNumber } = await import('@/features/document-numbers/lib/derive');
+  const customerOrderPrefixes = await getKnownPrefixes('sales_order');
   const hasCSO = allocations?.some(alloc => {
     const soItem = alloc.sales_order_item;
     const so = Array.isArray(soItem) ? soItem[0]?.sales_order : (soItem as any)?.sales_order;
     const orderNumber = Array.isArray(so) ? so[0]?.order_number : so?.order_number;
-    return orderNumber?.startsWith('C-SO');
+    // return orderNumber?.startsWith('C-SO');
+    return isCustomerOrderNumber(orderNumber, customerOrderPrefixes);
   });
 
   // If C-SO exists, don't show receive button (goods go to customer)
@@ -1227,7 +1234,8 @@ export async function getCycleCostsForOrderSeries(orderSeries: string): Promise<
   if (!auth.ok) {
     return auth.result;
   }
-  if (!ORDER_SERIES.some((s) => s.code === orderSeries)) {
+  // if (!ORDER_SERIES.some((s) => s.code === orderSeries)) {
+  if (!(await isKnownOrderSeries(orderSeries))) {
     return { success: false, error: `Unknown order series: ${orderSeries}` };
   }
 

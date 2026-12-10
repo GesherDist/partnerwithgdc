@@ -56,9 +56,12 @@ import {
   ORDER_STATUS_COLORS,
   // ORDER_CREDIT_STATUS_LABELS, (Nov 20 2026: credit hold badge removed)
   // ORDER_CREDIT_STATUS_COLORS,
-  ORDER_SERIES_OPTIONS,
+  // ORDER_SERIES_OPTIONS, (Dec 10 2026: list from Settings > Order Series)
   ORDER_STATUS_TRANSITIONS,
 } from '../types';
+// Order series list from Settings > Order Series (Dec 10 2026)
+import { useOrderSeries } from '@/features/order-series/hooks/useOrderSeries';
+import { orderSeriesOptions } from '@/features/order-series/types';
 import {
   Select,
   SelectContent,
@@ -191,6 +194,7 @@ export function ViewSalesOrderDrawer({
   onOrderChanged,
 }: ViewSalesOrderDrawerProps) {
   const { hasPermission } = useAuthStore();
+  const orderSeriesList = useOrderSeries();
 
   // ----------------------------------------
   // HYDRATION GUARD
@@ -677,7 +681,7 @@ export function ViewSalesOrderDrawer({
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="none">Not Set</SelectItem>
-                            {ORDER_SERIES_OPTIONS.map((option) => (
+                            {orderSeriesOptions(orderSeriesList, order.orderSeries).map((option) => (
                               <SelectItem key={option.value} value={option.value}>
                                 {option.label}
                               </SelectItem>

@@ -337,43 +337,56 @@ class PurchaseOrderRepositoryImpl {
    * - NNNNN: 5-digit sequence number (padded with zeros)
    */
   async getNextPONumber(): Promise<string> {
-    // Get current year (last 2 digits)
-    const currentYear = new Date().getFullYear();
-    const yearSuffix = String(currentYear).slice(-2); // e.g., "26" for 2026
-
-    // Find the last PO number - check both formats (with and without hyphen)
-    // New format: PO-YYNNNNN (e.g., PO-2600076)
-    // Old format: POYYNNNNN (e.g., PO2600076)
-    const { data: allPOs } = await db
-      .from('purchase_orders')
-      .select('po_number')
-      .or(`po_number.ilike.PO-${yearSuffix}%,po_number.ilike.PO${yearSuffix}%`)
-      .order('po_number', { ascending: false })
-      .limit(10);
-
-    let maxSequence = 0;
-
-    if (allPOs && allPOs.length > 0) {
-      for (const po of allPOs) {
-        // Try new format: PO-YYNNNNN
-        const matchNew = po.po_number.match(/^PO-\d{2}(\d{5})$/);
-        if (matchNew && matchNew[1]) {
-          const seq = parseInt(matchNew[1], 10);
-          if (seq > maxSequence) maxSequence = seq;
-        }
-        // Try old format: POYYNNNNN (without hyphen)
-        const matchOld = po.po_number.match(/^PO\d{2}(\d{5})$/);
-        if (matchOld && matchOld[1]) {
-          const seq = parseInt(matchOld[1], 10);
-          if (seq > maxSequence) maxSequence = seq;
-        }
-      }
+    // Dec 10 2026: same generator as everywhere else (generate_po_number reads
+    // Settings > Document Numbers). The code below is the fallback when the
+    // database function cannot be called.
+    const { data: generated, error: generateError } = await db.rpc('generate_po_number');
+    if (!generateError && typeof generated === 'string' && generated.length > 0) {
+      return generated;
     }
+    console.error('[PurchaseOrderRepository] generate_po_number failed, using fallback:', generateError?.message);
 
-    // Generate new PO number: PO-YYNNNNN (with hyphen)
-    const poNumber = `PO-${yearSuffix}${String(maxSequence + 1).padStart(5, '0')}`;
+    // Fallback in the saved format (was hardcoded PO-YYNNNNN, kept below)
+    const { fallbackNextDocumentNumber } = await import('@/features/document-numbers/services/document-number.service');
+    return fallbackNextDocumentNumber('purchase_order');
 
-    return poNumber;
+    // // Get current year (last 2 digits)
+    // const currentYear = new Date().getFullYear();
+    // const yearSuffix = String(currentYear).slice(-2); // e.g., "26" for 2026
+    //
+    // // Find the last PO number - check both formats (with and without hyphen)
+    // // New format: PO-YYNNNNN (e.g., PO-2600076)
+    // // Old format: POYYNNNNN (e.g., PO2600076)
+    // const { data: allPOs } = await db
+    //   .from('purchase_orders')
+    //   .select('po_number')
+    //   .or(`po_number.ilike.PO-${yearSuffix}%,po_number.ilike.PO${yearSuffix}%`)
+    //   .order('po_number', { ascending: false })
+    //   .limit(10);
+    //
+    // let maxSequence = 0;
+    //
+    // if (allPOs && allPOs.length > 0) {
+    //   for (const po of allPOs) {
+    //     // Try new format: PO-YYNNNNN
+    //     const matchNew = po.po_number.match(/^PO-\d{2}(\d{5})$/);
+    //     if (matchNew && matchNew[1]) {
+    //       const seq = parseInt(matchNew[1], 10);
+    //       if (seq > maxSequence) maxSequence = seq;
+    //     }
+    //     // Try old format: POYYNNNNN (without hyphen)
+    //     const matchOld = po.po_number.match(/^PO\d{2}(\d{5})$/);
+    //     if (matchOld && matchOld[1]) {
+    //       const seq = parseInt(matchOld[1], 10);
+    //       if (seq > maxSequence) maxSequence = seq;
+    //     }
+    //   }
+    // }
+    //
+    // // Generate new PO number: PO-YYNNNNN (with hyphen)
+    // const poNumber = `PO-${yearSuffix}${String(maxSequence + 1).padStart(5, '0')}`;
+    //
+    // return poNumber;
   }
 
   /**

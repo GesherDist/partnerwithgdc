@@ -113,6 +113,8 @@ export const FULFILLMENT_SOURCE_DESCRIPTIONS: Record<
 // ORDER SERIES (GDC Inventory Cycles)
 // ============================================
 
+// Dec 10 2026: order series come from Settings > Order Series
+// (src/features/order-series); these fixed lists are no longer used.
 export type OrderSeries = 'GDC 0' | 'GDC 1' | 'GDC 2' | 'GDC 3';
 
 export const ORDER_SERIES_OPTIONS: { value: OrderSeries; label: string }[] = [

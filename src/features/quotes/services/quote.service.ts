@@ -779,8 +779,11 @@ export const quoteService = {
       // Extract number from quote number and create matching SO number
       // QT-2600052 → C-SO-2600052
       // QT-2026-00057 → C-SO-2026-00057
-      const quoteNumberPart = existing.quoteNumber.replace(/^QT-?/i, '');
-      const desiredSoNumber = `C-SO-${quoteNumberPart}`;
+      // Prefixes from Settings > Document Numbers (Dec 10 2026; was hardcoded QT- → C-SO-)
+      // const quoteNumberPart = existing.quoteNumber.replace(/^QT-?/i, '');
+      // const desiredSoNumber = `C-SO-${quoteNumberPart}`;
+      const { deriveDocumentNumber } = await import('@/features/document-numbers/services/document-number.service');
+      const desiredSoNumber = await deriveDocumentNumber(existing.quoteNumber, 'quote', 'sales_order');
 
       // Check if SO number already exists - if yes, let system auto-generate
       const { data: existingSo } = await db

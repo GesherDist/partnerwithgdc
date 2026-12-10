@@ -275,23 +275,47 @@ export async function confirmPurchaseOrder(
   }
 
   // 3. Generate shipment number
-  const year = new Date().getFullYear();
-  const { data: lastShipment } = await db
+  // Dec 10 2026: same as the ERP side (purchaseOrderService.createSupplierShipment):
+  // the PO's digits with the shipment prefix from Settings > Document Numbers
+  // (PO-2600058 → SO2600058); when that is taken, the next shipment number.
+  // Was SH-YYYY-NNNNN, which the shipments_number_format check (^(SO|PO)\d{7}$,
+  // migration 148) rejected. Old code kept below.
+  const { deriveDocumentNumber } = await import('@/features/document-numbers/services/document-number.service');
+  const desiredShipmentNumber = await deriveDocumentNumber(String(poData.po_number ?? ''), 'purchase_order', 'shipment');
+  const { data: takenShipment } = await db
     .from('shipments')
-    .select('shipment_number')
-    .ilike('shipment_number', `SH-${year}-%`)
-    .order('shipment_number', { ascending: false })
-    .limit(1)
-    .single();
-
-  let nextNumber = 1;
-  if (lastShipment?.shipment_number) {
-    const match = lastShipment.shipment_number.match(/SH-\d{4}-(\d+)/);
-    if (match) {
-      nextNumber = parseInt(match[1], 10) + 1;
+    .select('id')
+    .eq('shipment_number', desiredShipmentNumber)
+    .is('deleted_at', null)
+    .maybeSingle();
+  let shipmentNumber = desiredShipmentNumber;
+  if (!poData.po_number || takenShipment) {
+    const { data: generatedNumber, error: numberError } = await db.rpc('generate_shipment_number');
+    if (numberError || !generatedNumber) {
+      // The PO is already confirmed (step 2); keep going like before and let
+      // the insert below report a problem
+      console.error('[confirmPurchaseOrder] Error generating shipment number:', numberError);
+    } else {
+      shipmentNumber = String(generatedNumber);
     }
   }
-  const shipmentNumber = `SH-${year}-${String(nextNumber).padStart(5, '0')}`;
+  // const year = new Date().getFullYear();
+  // const { data: lastShipment } = await db
+  //   .from('shipments')
+  //   .select('shipment_number')
+  //   .ilike('shipment_number', `SH-${year}-%`)
+  //   .order('shipment_number', { ascending: false })
+  //   .limit(1)
+  //   .single();
+  //
+  // let nextNumber = 1;
+  // if (lastShipment?.shipment_number) {
+  //   const match = lastShipment.shipment_number.match(/SH-\d{4}-(\d+)/);
+  //   if (match) {
+  //     nextNumber = parseInt(match[1], 10) + 1;
+  //   }
+  // }
+  // const shipmentNumber = `SH-${year}-${String(nextNumber).padStart(5, '0')}`;
 
   // 4. Calculate total quantity from items
   const totalQty = items?.reduce((sum, item) => sum + (item.quantity_ordered || 0), 0) || 0;

@@ -17,7 +17,9 @@ import type { ProductListParams, Product, ProductTableRow, ProductWithFormattedP
 import { getCurrentUser, hasPermission } from '@/shared/lib/auth';
 import type { AppUser } from '@/shared/stores/auth.store';
 import { productCycleCostRepository, type ProductCycleCost } from '../repositories/product-cycle-cost.repository';
-import { ORDER_SERIES } from '@/shared/lib/global-data';
+// import { ORDER_SERIES } from '@/shared/lib/global-data';
+// Order series list from Settings > Order Series (Dec 10 2026)
+import { isKnownOrderSeries } from '@/features/order-series/services/order-series.service';
 import { auditService } from '@/shared/lib/audit/audit-service';
 
 // ============================================
@@ -550,7 +552,8 @@ export async function saveProductCycleCost(
   const auth = await authorize('products.edit');
   if (!auth.ok) {return auth.result;}
 
-  if (!ORDER_SERIES.some((s) => s.code === orderSeries)) {
+  // if (!ORDER_SERIES.some((s) => s.code === orderSeries)) {
+  if (!(await isKnownOrderSeries(orderSeries))) {
     return { success: false, error: `Unknown order cycle: ${orderSeries}` };
   }
   if (costDollars !== null && (!Number.isFinite(costDollars) || costDollars < 0 || costDollars > MAX_CYCLE_COST_DOLLARS)) {

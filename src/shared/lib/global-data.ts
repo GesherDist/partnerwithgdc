@@ -109,6 +109,11 @@ export interface OrderSeries {
 
 /**
  * Order Series for Purchase Orders.
+ *
+ * Dec 10 2026: the app reads the list from Settings > Order Series
+ * (order_series table, migration 181, src/features/order-series). This list
+ * is no longer used by the app; the same values are the fallback in
+ * src/features/order-series/types.ts DEFAULT_ORDER_SERIES.
  * These are time-based groupings for order cycles, NOT warehouse locations.
  *
  * - GDC 0: Historical order series

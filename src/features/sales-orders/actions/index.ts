@@ -29,6 +29,7 @@ import { ORDER_STATUS_TRANSITIONS } from '../types';
 import { db } from '@/shared/lib/supabase/database';
 import { auditService } from '@/shared/lib/audit';
 import { getCurrentUser, hasPermission } from '@/shared/lib/auth';
+import { deriveDocumentNumber } from '@/features/document-numbers/services/document-number.service';
 import type { AppUser } from '@/shared/stores/auth.store';
 // Audit log: who changed an allocation (Nov 12 2026)
 import '../lib/audit-actor.server';
@@ -1032,10 +1033,12 @@ async function createPurchaseOrderFromSalesOrder(
     // Extract number from SO number and create matching PO number
     // C-SO-2600052 → PO-2600052
     // C-SO2600057 → PO-2600057
-    const soNumberPart = salesOrder.orderNumber.replace(/^C-?SO-?/i, '');
+    // Prefixes from Settings > Document Numbers (Dec 10 2026; was hardcoded C-SO- → PO-)
+    // const soNumberPart = salesOrder.orderNumber.replace(/^C-?SO-?/i, '');
     // If multiple suppliers, append suffix like -A, -B, etc.
     const suffix = allocationsBySupplier.size > 1 ? `-${String.fromCharCode(65 + supplierIndex)}` : '';
-    const desiredPoNumber = `PO-${soNumberPart}${suffix}`;
+    // const desiredPoNumber = `PO-${soNumberPart}${suffix}`;
+    const desiredPoNumber = `${await deriveDocumentNumber(salesOrder.orderNumber, 'sales_order', 'purchase_order')}${suffix}`;
 
     // Check if PO number already exists
     const { data: existingPo } = await db

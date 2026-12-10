@@ -41,7 +41,10 @@ import { EditShipmentDialog, type EditSource } from '@/features/operations-dashb
 import { ViewShipmentDetailDialog } from '@/features/operations-dashboard/components/ViewShipmentDetailDialog';
 
 // Global data for dynamic tabs
-import { ORDER_SERIES } from '@/shared/lib/global-data';
+// import { ORDER_SERIES } from '@/shared/lib/global-data';
+// Order series list from Settings > Order Series (Dec 10 2026)
+import { useOrderSeries } from '@/features/order-series/hooks/useOrderSeries';
+import { orderSeriesTabValue } from '@/features/order-series/types';
 
 // Server actions
 import { fetchOperationsData, fetchFilterOptions } from '@/features/operations-dashboard/actions';
@@ -151,6 +154,16 @@ export function OperationsPageContent() {
 
   // View detail dialog state
   const [viewShipmentId, setViewShipmentId] = useState<string | null>(null);
+
+  // GDC tabs: every series in Settings (in its order), plus any series that
+  // only appears in the loaded data
+  const orderSeriesList = useOrderSeries();
+  const gdcTabCodes = [
+    ...orderSeriesList.map((s) => s.code),
+    ...(data.gdcInventories ?? [])
+      .map((g) => g.orderSeries)
+      .filter((code) => !orderSeriesList.some((s) => s.code === code)),
+  ];
 
   // Set initial date on client side only to avoid hydration mismatch
   useEffect(() => {
@@ -330,7 +343,10 @@ export function OperationsPageContent() {
     // GDC 0 = Supplier/Galileo orders → use 'supplier' status options
     // GDC 1,2,3 = Warehouse inventory → use 'gdc1' status options
     console.log('[Edit GDC Item] Order Series:', item.orderSeries, 'Type:', typeof item.orderSeries);
-    const source: EditSource = item.orderSeries === 'GDC 0' ? 'supplier' : 'gdc1';
+    // const source: EditSource = item.orderSeries === 'GDC 0' ? 'supplier' : 'gdc1';
+    // Supplier cycle is a setting of the series now (GDC 0 by default)
+    const isSupplierCycle = orderSeriesList.some((s) => s.code === item.orderSeries && s.isSupplierCycle);
+    const source: EditSource = isSupplierCycle ? 'supplier' : 'gdc1';
     console.log('[Edit GDC Item] Selected source:', source);
     setEditSource(source);
     setEditDialogOpen(true);
@@ -379,10 +395,10 @@ export function OperationsPageContent() {
           <TabsTrigger value="shipment-overview">Shipment Overview</TabsTrigger>
           {/* HIDDEN: Supplier Schedule tab - per Ankur/Jenny feedback Aug 26, 2025 */}
           {/* <TabsTrigger value="supplier-schedule">Supplier Schedule</TabsTrigger> */}
-          {/* Dynamic GDC tabs based on ORDER_SERIES */}
-          {ORDER_SERIES.map((series) => (
-            <TabsTrigger key={series.id} value={`gdc-${series.id}`}>
-              {series.name}
+          {/* Dynamic GDC tabs based on Settings > Order Series */}
+          {gdcTabCodes.map((code) => (
+            <TabsTrigger key={code} value={orderSeriesTabValue(code)}>
+              {code}
             </TabsTrigger>
           ))}
           </TabsList>
@@ -459,16 +475,16 @@ export function OperationsPageContent() {
         </TabsContent> */}
 
         {/* Dynamic GDC Tabs - Purchase Orders by Order Series */}
-        {ORDER_SERIES.map((series) => {
-          const gdcData = data.gdcInventories?.find((g) => g.orderSeries === series.code);
+        {gdcTabCodes.map((code) => {
+          const gdcData = data.gdcInventories?.find((g) => g.orderSeries === code);
           return (
             <TabsContent
-              key={series.id}
-              value={`gdc-${series.id}`}
+              key={code}
+              value={orderSeriesTabValue(code)}
               className={`space-y-6 ${isRefreshing ? 'hidden' : ''}`}
             >
               <GDCInventoryTable
-                orderSeries={series.name}
+                orderSeries={code}
                 data={gdcData?.items || []}
                 uniqueSkus={gdcData?.uniqueSkus || []}
                 loadError={gdcData?.error}

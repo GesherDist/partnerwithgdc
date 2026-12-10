@@ -110,16 +110,27 @@ async function getEntity<T>(access: QboAccess, entity: string, id: string): Prom
 
 /** ERP customer orders whose number has these digits (C-SO2600057 / C-SO-2600057) */
 async function findErpOrders(digits: string): Promise<Array<{ id: string; order_number: string; status: OrderStatus }>> {
+  // Dec 10 2026: the customer order prefixes from Settings > Document Numbers
+  // (current + earlier ones, e.g. C-SO- and C-SO) instead of a fixed C-SO
+  // const { data, error } = await db
+  //   .from('sales_orders')
+  //   .select('id, order_number, status')
+  //   .ilike('order_number', `C-SO%${digits}`)
+  //   .is('deleted_at', null);
+  const { getKnownPrefixes } = await import('@/features/document-numbers/services/document-number.service');
+  const prefixes = (await getKnownPrefixes('sales_order')).map((p) => p.toUpperCase());
   const { data, error } = await db
     .from('sales_orders')
     .select('id, order_number, status')
-    .ilike('order_number', `C-SO%${digits}`)
+    .ilike('order_number', `%${digits}`)
     .is('deleted_at', null);
   if (error) {
     throw new Error(`Sales order lookup failed: ${error.message}`);
   }
   return ((data ?? []) as Array<{ id: string; order_number: string; status: OrderStatus }>).filter(
-    (o) => o.order_number.replace(/\D/g, '') === digits
+    (o) =>
+      o.order_number.replace(/\D/g, '') === digits &&
+      prefixes.some((p) => o.order_number.toUpperCase().startsWith(p))
   );
 }
 

@@ -6,8 +6,12 @@
  */
 
 import { createAdminClient } from '@/shared/lib/supabase/admin';
-import { ORDER_SERIES } from '@/shared/lib/global-data';
+// import { ORDER_SERIES } from '@/shared/lib/global-data';
+// Order series list from Settings > Order Series (Dec 10 2026)
+import { getOrderSeriesList } from '@/features/order-series/services/order-series.service';
 import { productCycleCostRepository } from '@/features/products/repositories/product-cycle-cost.repository';
+import { getKnownPrefixes } from '@/features/document-numbers/services/document-number.service';
+import { isCustomerOrderNumber } from '@/features/document-numbers/lib/derive';
 import { inTransitNext7DaysLoads, normalizeLoadStatus, SETTLED_LOAD_STATUSES } from '../lib/in-transit';
 import type {
   OperationsStats,
@@ -1601,6 +1605,8 @@ export async function getGDCInventoryByOrderSeries(
 ): Promise<GDCInventoryData> {
   // Use admin client to bypass RLS policies (fixes infinite recursion error)
   const supabase = createAdminClient();
+  // Customer order prefixes (C-SO + any set in Settings > Document Numbers, Dec 10 2026)
+  const customerOrderPrefixes = await getKnownPrefixes('sales_order');
 
   console.log(`[GDC] ========== Fetching Purchase Orders for order_series: ${orderSeries} ==========`);
 
@@ -2295,7 +2301,8 @@ export async function getGDCInventoryByOrderSeries(
       : null;
     const csoOrderNumber = allocationCSO?.order_number || null;
     const csoCustomerPo = allocationCSO?.customer_po_number || null;
-    const isCSO = csoOrderNumber?.startsWith('C-SO');
+    // const isCSO = csoOrderNumber?.startsWith('C-SO');
+    const isCSO = isCustomerOrderNumber(csoOrderNumber, customerOrderPrefixes);
 
     // DEBUG: Log allocation data for troubleshooting
     if (primaryAllocation) {
@@ -2313,7 +2320,8 @@ export async function getGDCInventoryByOrderSeries(
     }
 
     // Check if linked SO is internal (SO...) or customer (C-SO...)
-    const linkedSOIsInternal = linkedSO?.order_number && !linkedSO.order_number.startsWith('C-SO');
+    // const linkedSOIsInternal = linkedSO?.order_number && !linkedSO.order_number.startsWith('C-SO');
+    const linkedSOIsInternal = linkedSO?.order_number && !isCustomerOrderNumber(linkedSO.order_number, customerOrderPrefixes);
 
     const itemData = {
       id: po.id, // Always use PO ID (not SO ID)
@@ -2530,7 +2538,8 @@ export async function getGDCInventoryByOrderSeries(
 
     // For SOs without POs: Only show C-SO info when fulfillment is NOT 'direct' (manufacturer)
     // C-SO should appear when: GDC Inventory, Platinum Dealer Inventory, or Platinum Dealer Fulfillment
-    const isCSO = so.order_number?.startsWith('C-SO');
+    // const isCSO = so.order_number?.startsWith('C-SO');
+    const isCSO = isCustomerOrderNumber(so.order_number, customerOrderPrefixes);
     const isNonDirectFulfillment = primaryAllocation?.fulfillment_source &&
       primaryAllocation.fulfillment_source !== 'direct';
     const showCSOInfo = isCSO && isNonDirectFulfillment;
@@ -2623,8 +2632,10 @@ export function getAllGDCInventories(filters?: OperationsFilters): Promise<GDCIn
 }
 
 async function fetchAllGDCInventories(filters?: OperationsFilters): Promise<GDCInventoryData[]> {
+  // Every series in Settings, inactive ones too (their records still show)
+  const orderSeries = await getOrderSeriesList();
   return Promise.all(
-    ORDER_SERIES.map(async (series) => {
+    orderSeries.map(async (series) => {
       try {
         return await getGDCInventoryByOrderSeries(series.code, filters);
       } catch (error) {

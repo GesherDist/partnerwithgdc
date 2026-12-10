@@ -50,7 +50,10 @@ import { getSuppliersForDropdown, updatePOSupplier, getPurchaseOrderAllocations 
 import type { PurchaseOrderAllocationSummary } from '../actions';
 import { PO_STATUS_COLORS, PO_STATUS_LABELS } from '../types';
 import type { ViewPurchaseOrderDrawerProps, SupplierSummary } from '../types';
-import { ORDER_SERIES } from '@/shared/lib/global-data';
+// import { ORDER_SERIES } from '@/shared/lib/global-data';
+// Order series list from Settings > Order Series (Dec 10 2026)
+import { useOrderSeries } from '@/features/order-series/hooks/useOrderSeries';
+import { orderSeriesOptions } from '@/features/order-series/types';
 import { LOAD_STATUS_COLORS, LOAD_STATUS_LABELS } from '@/features/shipments/types';
 import { updateSalesOrderSeries } from '@/features/sales-orders/actions';
 import { useAuthStore } from '@/shared/stores';
@@ -89,6 +92,7 @@ export function ViewPurchaseOrderDrawer({
   /** Send / Email PO dialog: "send" = draft PO (email + mark Sent), "email" = re-send */
   const [emailDialogMode, setEmailDialogMode] = useState<'send' | 'email' | null>(null);
   const [showReceiveDialog, setShowReceiveDialog] = useState(false);
+  const orderSeriesList = useOrderSeries();
   const [showSellDialog, setShowSellDialog] = useState(false);
   const [showPdfModal, setShowPdfModal] = useState(false);
   const { hasPermission } = useAuthStore();
@@ -427,9 +431,9 @@ export function ViewPurchaseOrderDrawer({
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="none">None</SelectItem>
-                          {ORDER_SERIES.map((series) => (
-                            <SelectItem key={series.id} value={series.code}>
-                              {series.name}
+                          {orderSeriesOptions(orderSeriesList, po.orderSeries).map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
                             </SelectItem>
                           ))}
                         </SelectContent>

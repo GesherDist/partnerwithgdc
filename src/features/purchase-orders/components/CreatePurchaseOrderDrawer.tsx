@@ -45,7 +45,10 @@ import { ScrollArea } from '@/shared/components/ui/scroll-area';
 import { poFormSchema } from '../lib/schemas';
 import { createPurchaseOrder, getSuppliersForDropdown, getNextPONumber } from '../actions';
 import type { SupplierSummary, CreatePOItemDTO } from '../types';
-import { ORDER_SERIES } from '@/shared/lib/global-data';
+// import { ORDER_SERIES } from '@/shared/lib/global-data';
+// Order series list from Settings > Order Series (Dec 10 2026)
+import { useOrderSeries } from '@/features/order-series/hooks/useOrderSeries';
+import { orderSeriesOptions } from '@/features/order-series/types';
 import { POItemsTable } from './POItemsTable';
 
 // ============================================
@@ -76,6 +79,7 @@ export function CreatePurchaseOrderDrawer({
   const [isPending, startTransition] = useTransition();
   const [suppliers, setSuppliers] = useState<SupplierSummary[]>([]);
   const [isLoadingSuppliers, setIsLoadingSuppliers] = useState(false);
+  const orderSeriesList = useOrderSeries();
   const [selectedSupplier, setSelectedSupplier] = useState<SupplierSummary | null>(null);
 
   // Warehouses state
@@ -408,9 +412,9 @@ export function CreatePurchaseOrderDrawer({
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
-                              {ORDER_SERIES.map((series) => (
-                                <SelectItem key={series.id} value={series.code}>
-                                  {series.name}
+                              {orderSeriesOptions(orderSeriesList, field.value as string).map((option) => (
+                                <SelectItem key={option.value} value={option.value}>
+                                  {option.label}
                                 </SelectItem>
                               ))}
                             </SelectContent>

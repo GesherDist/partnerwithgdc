@@ -22,7 +22,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/shared/components/ui/table';
-import { ORDER_SERIES } from '@/shared/lib/global-data';
+// import { ORDER_SERIES } from '@/shared/lib/global-data';
+// Order series list from Settings > Order Series (Dec 10 2026)
+import { useOrderSeries } from '@/features/order-series/hooks/useOrderSeries';
 
 import type { SKUBreakdown as SKUBreakdownType } from '../types';
 
@@ -47,6 +49,7 @@ function formatNumber(num: number): string {
 // ============================================
 
 export function SKUBreakdown({ data }: SKUBreakdownProps) {
+  const orderSeriesList = useOrderSeries();
   // Get all unique GDC series from data (dynamically)
   const allGdcSeries = new Set<string>();
   data.forEach((item) => {
@@ -54,8 +57,8 @@ export function SKUBreakdown({ data }: SKUBreakdownProps) {
   });
 
   // Sort GDC series by ORDER_SERIES order
-  const sortedGdcSeries = ORDER_SERIES
-    .map((os) => os.name)
+  const sortedGdcSeries = orderSeriesList
+    .map((os) => os.code)
     .filter((name) => allGdcSeries.has(name));
 
   // Add any series not in ORDER_SERIES (fallback)

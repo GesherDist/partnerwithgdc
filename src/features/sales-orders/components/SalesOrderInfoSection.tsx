@@ -31,7 +31,11 @@ import { Separator } from '@/shared/components/ui/separator';
 import { getNextOrderNumber } from '../actions';
 
 import type { SalesOrderInfoSectionProps } from '../types';
-import { ORDER_STATUS_LABELS, ORDER_SERIES_OPTIONS, type OrderStatus } from '../types';
+// import { ORDER_STATUS_LABELS, ORDER_SERIES_OPTIONS, type OrderStatus } from '../types';
+import { ORDER_STATUS_LABELS, type OrderStatus } from '../types';
+// Order series list from Settings > Order Series (Dec 10 2026)
+import { useOrderSeries } from '@/features/order-series/hooks/useOrderSeries';
+import { orderSeriesOptions } from '@/features/order-series/types';
 import type { SalesOrderFormInput } from '../lib/schemas';
 
 // ============================================
@@ -46,6 +50,7 @@ function SalesOrderInfoSectionComponent({
 }: SalesOrderInfoSectionProps) {
   const { register, control, formState: { errors }, setValue } = useFormContext<SalesOrderFormInput>();
   const [isGenerating, setIsGenerating] = useState(false);
+  const orderSeriesList = useOrderSeries();
 
   // Auto-generate order number
   const handleAutoGenerate = async () => {
@@ -265,7 +270,7 @@ function SalesOrderInfoSectionComponent({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="">None</SelectItem>
-                  {ORDER_SERIES_OPTIONS.map((option) => (
+                  {orderSeriesOptions(orderSeriesList, field.value).map((option) => (
                     <SelectItem key={option.value} value={option.value}>
                       {option.label}
                     </SelectItem>

@@ -51,7 +51,10 @@ import { Label } from '@/shared/components/ui/label';
 import { poFormSchema } from '../lib/schemas';
 import { getPurchaseOrder, updatePurchaseOrder, getSuppliersForDropdown } from '../actions';
 import type { PurchaseOrderWithItems, PurchaseOrderItem, SupplierSummary, EditPurchaseOrderDrawerProps, CreatePOItemDTO } from '../types';
-import { ORDER_SERIES } from '@/shared/lib/global-data';
+// import { ORDER_SERIES } from '@/shared/lib/global-data';
+// Order series list from Settings > Order Series (Dec 10 2026)
+import { useOrderSeries } from '@/features/order-series/hooks/useOrderSeries';
+import { orderSeriesOptions } from '@/features/order-series/types';
 import { AddPOItemDialog } from './AddPOItemDialog';
 
 // ============================================
@@ -67,6 +70,7 @@ export function EditPurchaseOrderDrawer({
   const [isPending, startTransition] = useTransition();
   const [suppliers, setSuppliers] = useState<SupplierSummary[]>([]);
   const [isLoadingSuppliers, setIsLoadingSuppliers] = useState(false);
+  const orderSeriesList = useOrderSeries();
   const [warehouses, setWarehouses] = useState<Array<{ id: string; name: string }>>([]);
   const [isLoadingWarehouses, setIsLoadingWarehouses] = useState(false);
   const [po, setPO] = useState<PurchaseOrderWithItems | null>(null);
@@ -597,9 +601,10 @@ export function EditPurchaseOrderDrawer({
                                   </SelectTrigger>
                                 </FormControl>
                                 <SelectContent>
-                                  {ORDER_SERIES.map((series) => (
-                                    <SelectItem key={series.code} value={series.code}>
-                                      {series.name}
+                                  {/* Active series + this PO's current one (even if inactive) */}
+                                  {orderSeriesOptions(orderSeriesList, field.value as string).map((option) => (
+                                    <SelectItem key={option.value} value={option.value}>
+                                      {option.label}
                                     </SelectItem>
                                   ))}
                                 </SelectContent>

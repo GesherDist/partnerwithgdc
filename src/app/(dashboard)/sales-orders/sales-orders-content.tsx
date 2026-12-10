@@ -56,7 +56,9 @@ import { MarkShippedDialog } from '@/features/sales-orders/components/MarkShippe
 import { PdfViewerModal } from '@/shared/components/pdf-viewer';
 import type { SalesOrderListItem, OrderStatus, SalesOrderWithItems, SOSortColumn, SOSortDirection } from '@/features/sales-orders/types';
 import { ORDER_STATUS_LABELS, STOCK_ONLY_SHIP_ORDER_STATUSES } from '@/features/sales-orders/types';
-import { ORDER_SERIES } from '@/shared/lib/global-data';
+// import { ORDER_SERIES } from '@/shared/lib/global-data';
+// Order series list from Settings > Order Series (Dec 10 2026)
+import { useOrderSeries } from '@/features/order-series/hooks/useOrderSeries';
 
 // ============================================
 // COMPONENT
@@ -116,6 +118,7 @@ export function SalesOrdersPageContent() {
   // Filters
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'all'>('all');
   const [orderSeriesFilter, setOrderSeriesFilter] = useState<string>('all');
+  const orderSeriesList = useOrderSeries();
 
   // Pagination state
   const [page, setPage] = useState(1);
@@ -443,9 +446,10 @@ export function SalesOrdersPageContent() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Order Series</SelectItem>
-                {ORDER_SERIES.map((series) => (
-                  <SelectItem key={series.id} value={series.code}>
-                    {series.name}
+                {/* Filter: all series, inactive ones too (older orders) */}
+                {orderSeriesList.map((series) => (
+                  <SelectItem key={series.code} value={series.code}>
+                    {series.code}
                   </SelectItem>
                 ))}
               </SelectContent>

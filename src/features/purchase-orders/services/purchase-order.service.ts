@@ -818,8 +818,11 @@ export const purchaseOrderService = {
     // Generate shipment number from PO number
     // PO format: PO-2600052 or PO-2600052-A → Shipment format: SO2600052 or SO2600052-A
     // Extract the number part from PO (remove "PO-" prefix)
-    const poNumberPart = po.poNumber.replace(/^PO-?/i, '');
-    const desiredShipmentNumber = `SO${poNumberPart}`;
+    // Prefixes from Settings > Document Numbers (Dec 10 2026; was hardcoded PO- → SO)
+    // const poNumberPart = po.poNumber.replace(/^PO-?/i, '');
+    // const desiredShipmentNumber = `SO${poNumberPart}`;
+    const { deriveDocumentNumber } = await import('@/features/document-numbers/services/document-number.service');
+    const desiredShipmentNumber = await deriveDocumentNumber(po.poNumber, 'purchase_order', 'shipment');
 
     // Check if shipment number already exists (different PO might have same number)
     const { data: existingShipment } = await db

@@ -6,6 +6,7 @@
  */
 
 import OpenAI from 'openai';
+import { getDocumentNumberFormats, knownPrefixesOf } from '@/features/document-numbers/services/document-number.service';
 import type {
   ShippingEmailExtraction,
   ShipmentTrackingStatus,
@@ -60,8 +61,7 @@ IMPORTANT CONTEXT:
 - These are emails between SEAIR Global (freight forwarder), Galileo (supplier in India), and Gesher Distribution (importer in USA)
 - Container numbers format: 4 letters + 7 digits (e.g., TCLU8042633, SEGU4010515, CMAU9623325)
 - MBL format: SEAOTB##### or similar shipping line formats
-- SO numbers format: C-SO-YYNNNNN (e.g., C-SO-2600064) for customer sales orders
-- Shipment/Load numbers: SOYYNNNNN (e.g., SO2600012) - Galileo container/load tracking numbers
+{{NUMBER_FORMATS}}
 - Preserve the original format from email!
 
 CRITICAL - TRANSLOAD HANDLING:
@@ -119,7 +119,7 @@ Return ONLY valid JSON in this exact format:
 {
   "containerNumber": "TCLU8042633",
   "mblNumber": "SEAOTB17624",
-  "soNumber": "C-SO-2600064",
+  "soNumber": "{{CUSTOMER_ORDER_EXAMPLE}}",
   "vesselName": "MSC VESSEL NAME",
   "voyageNumber": "ABC123",
   "etaPort": "2025-08-25",
@@ -159,6 +159,12 @@ export async function extractShippingInfo(
   const finish = (extraction: ShippingEmailExtraction) =>
     normalizeExtractionDates(extraction, referenceDate);
 
+  // Dec 10 2026: customer order / shipment prefixes from Settings > Document
+  // Numbers (with the default formats the prompt text is the same as before)
+  const numberPrefixes = await getNumberPrefixesForExtraction();
+  const fallbackExtraction = (subject: string, body: string) =>
+    fallbackExtractionWithPrefixes(subject, body, numberPrefixes.all);
+
   try {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) {
@@ -184,7 +190,7 @@ Return ONLY valid JSON, no markdown code blocks or additional text.`;
       max_tokens: 2048,
       temperature: 0.1,
       messages: [
-        { role: 'system', content: EXTRACTION_PROMPT },
+        { role: 'system', content: numberPrefixes.prompt },
         { role: 'user', content: userPrompt },
       ],
     });
@@ -292,9 +298,10 @@ function normalizeExtractionDates(
  * Fallback extraction using regex patterns
  * Used when OpenAI API fails or is not available
  */
-function fallbackExtraction(
+function fallbackExtractionWithPrefixes(
   subject: string,
-  body: string
+  body: string,
+  customPrefixes: string[] = []
 ): ShippingEmailExtraction {
   const fullText = subject + ' ' + body;
 
@@ -343,7 +350,16 @@ function fallbackExtraction(
   // - C-SO-2600064 (Customer Sales Order - C-SO-YYNNNNN)
   // - C-SO-2026-00003 (Old expanded format for backward compatibility)
   // - SO-2026-00003 (Very old format for backward compatibility)
-  const soMatch = fullText.match(/\b(C-SO-\d{2}\d{5}|C-SO-\d{4}-\d{5}|SO-\d{4}-\d{5}|SO\d{7})\b/i);
+  // const soMatch = fullText.match(/\b(C-SO-\d{2}\d{5}|C-SO-\d{4}-\d{5}|SO-\d{4}-\d{5}|SO\d{7})\b/i);
+  // Dec 10 2026: the old expanded formats (old data) first, then every customer
+  // order / shipment prefix from Settings > Document Numbers + 7 digits
+  // (default prefixes C-SO-, C-SO, SO give the same matches as before)
+  const prefixAlternatives = [...customPrefixes]
+    .sort((a, b) => b.length - a.length)
+    .map((prefix) => `${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\d{7}`);
+  const soMatch = fullText.match(
+    new RegExp(`\\b(C-SO-\\d{4}-\\d{5}|SO-\\d{4}-\\d{5}${prefixAlternatives.map((a) => `|${a}`).join('')})\\b`, 'i')
+  );
 
   // Dates: Various formats
   const datePattern = /\b(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4}|\w+ \d{1,2},? \d{4})\b/g;
@@ -459,4 +475,38 @@ function formatDate(dateStr: string): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Extraction prompt and fallback prefixes with the customer order and
+ * shipment prefixes from Settings > Document Numbers. Never throws (the
+ * settings read falls back to the default formats).
+ */
+async function getNumberPrefixesForExtraction(): Promise<{ all: string[]; prompt: string }> {
+  const formats = await getDocumentNumberFormats();
+  const customerOrder = formats.sales_order;
+  const shipment = formats.shipment;
+  const shape = (f: typeof customerOrder) =>
+    `${f.prefix}${f.yearFormat === 'NONE' ? '' : f.yearFormat}${'N'.repeat(f.sequenceDigits)}`;
+  const example = (f: typeof customerOrder, sequence: number) =>
+    `${f.prefix}${f.yearFormat === 'YY' ? '26' : f.yearFormat === 'YYYY' ? '2026' : ''}${String(sequence).padStart(f.sequenceDigits, '0')}`;
+  // Earlier prefixes that differ by more than a hyphen (C-SO vs C-SO- is not mentioned)
+  const older = (f: typeof customerOrder) => {
+    const bare = (p: string) => p.replace(/[^A-Z]/gi, '').toUpperCase();
+    const list = f.previousPrefixes.filter((p) => bare(p) !== bare(f.prefix));
+    return list.length > 0 ? `; older ones may start with ${list.map((p) => `"${p}"`).join(' or ')}` : '';
+  };
+
+  const numberFormats = [
+    `- SO numbers format: ${shape(customerOrder)} (e.g., ${example(customerOrder, 64)}) for customer sales orders${older(customerOrder)}`,
+    `- Shipment/Load numbers: ${shape(shipment)} (e.g., ${example(shipment, 12)}) - Galileo container/load tracking numbers${older(shipment)}`,
+  ].join('\n');
+
+  return {
+    all: [...knownPrefixesOf(customerOrder), ...knownPrefixesOf(shipment)],
+    prompt: EXTRACTION_PROMPT.replace('{{NUMBER_FORMATS}}', numberFormats).replace(
+      '{{CUSTOMER_ORDER_EXAMPLE}}',
+      example(customerOrder, 64)
+    ),
+  };
 }

@@ -157,7 +157,10 @@ export async function processFreightUpdate(
  * - SO-2026-00045 (old) → SO2600045
  */
 function normalizeShipmentNumber(soNumber: string): string[] {
-  const formats: string[] = [];
+  // const formats: string[] = [];
+  // Dec 10 2026: also the number as written, so a shipment prefix changed in
+  // Settings > Document Numbers still matches exactly
+  const formats: string[] = [soNumber.trim().toUpperCase()];
 
   // Pattern 1: SO2600045 (compact - current format) → exact match + alternatives
   const compactMatch = soNumber.match(/^SO(\d{2})(\d{5})$/i);

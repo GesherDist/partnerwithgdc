@@ -231,24 +231,27 @@ async function generateQuoteNumber(supabase: any): Promise<string> {
 
   if (error) {
     console.error('[generateQuoteNumber] Error calling RPC:', error);
-    // Fallback: generate manually with new format
-    const yearShort = new Date().getFullYear().toString().slice(2); // "26"
-    const { data: latestQuote } = await supabase
-      .from('quotes')
-      .select('quote_number')
-      .like('quote_number', `QT-${yearShort}%`)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .single();
-
-    let nextNumber = 1;
-    if (latestQuote) {
-      const match = latestQuote.quote_number.match(/QT-\d{2}(\d{5})/);
-      if (match) {
-        nextNumber = parseInt(match[1], 10) + 1;
-      }
-    }
-    return `QT-${yearShort}${nextNumber.toString().padStart(5, '0')}`;
+    // Fallback in the saved format (Dec 10 2026; was hardcoded QT-YYNNNNN, kept below)
+    const { fallbackNextDocumentNumber } = await import('@/features/document-numbers/services/document-number.service');
+    return fallbackNextDocumentNumber('quote');
+    // // Fallback: generate manually with new format
+    // const yearShort = new Date().getFullYear().toString().slice(2); // "26"
+    // const { data: latestQuote } = await supabase
+    //   .from('quotes')
+    //   .select('quote_number')
+    //   .like('quote_number', `QT-${yearShort}%`)
+    //   .order('created_at', { ascending: false })
+    //   .limit(1)
+    //   .single();
+    //
+    // let nextNumber = 1;
+    // if (latestQuote) {
+    //   const match = latestQuote.quote_number.match(/QT-\d{2}(\d{5})/);
+    //   if (match) {
+    //     nextNumber = parseInt(match[1], 10) + 1;
+    //   }
+    // }
+    // return `QT-${yearShort}${nextNumber.toString().padStart(5, '0')}`;
   }
 
   return data as string;

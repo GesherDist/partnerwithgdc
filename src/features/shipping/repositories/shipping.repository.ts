@@ -6,6 +6,8 @@
 
 import { createClient } from '@/shared/lib/supabase/server';
 import { createAdminClient } from '@/shared/lib/supabase/admin';
+import { getDocumentNumberFormats, knownPrefixesOf } from '@/features/document-numbers/services/document-number.service';
+import { isCustomerOrderNumber } from '@/features/document-numbers/lib/derive';
 import type {
   ShippingEmail,
   ShippingEmailWithInbound,
@@ -221,6 +223,28 @@ export async function getShippingEmailById(
 // SO NUMBER NORMALIZATION
 // ============================================
 
+/** Customer order / shipment / PO prefixes from Settings > Document Numbers (Dec 10 2026) */
+interface NumberPrefixes {
+  customerOrder: string[];
+  shipment: string[];
+  purchaseOrder: string[];
+}
+
+async function loadNumberPrefixes(): Promise<NumberPrefixes> {
+  const formats = await getDocumentNumberFormats();
+  return {
+    customerOrder: knownPrefixesOf(formats.sales_order),
+    shipment: knownPrefixesOf(formats.shipment),
+    purchaseOrder: knownPrefixesOf(formats.purchase_order),
+  };
+}
+
+/** The prefix of `value` from this list (longest first), or null */
+function matchPrefix(value: string, prefixes: string[]): string | null {
+  const upper = value.toUpperCase();
+  return [...prefixes].sort((a, b) => b.length - a.length).find((p) => upper.startsWith(p.toUpperCase())) ?? null;
+}
+
 /**
  * Normalize SO number to all possible formats for matching
  * Handles multiple formats:
@@ -229,53 +253,45 @@ export async function getShippingEmailById(
  * - C-SO-2026-00012 (old expanded format - backward compatibility)
  * - SO-2026-00012 (very old format - backward compatibility)
  *
+ * Dec 10 2026: the customer order and shipment prefixes (C-SO-, SO, and any
+ * set later) come from Settings > Document Numbers. The two expanded formats
+ * are old data only and stay as they were. With the default prefixes this
+ * returns the same formats as before (plus the hyphenless C-SO2600064).
+ *
  * Returns array of possible formats to try
  */
-function normalizeSoNumber(soNumber: string): string[] {
+function normalizeSoNumber(soNumber: string, prefixes: NumberPrefixes): string[] {
   const formats: string[] = [soNumber.toUpperCase()]; // Always include original
+  // const compactShipmentMatch = soNumber.match(/^SO(\d{2})(\d{5})$/i);
+  // const currentCustomerMatch = soNumber.match(/^C-SO-(\d{2})(\d{5})$/i);
 
-  // Pattern 1: SO2600012 (compact Galileo shipment format SOYYNNNNN) -> Multiple formats
-  const compactShipmentMatch = soNumber.match(/^SO(\d{2})(\d{5})$/i);
-  if (compactShipmentMatch && compactShipmentMatch[1] && compactShipmentMatch[2]) {
-    const yearShort = compactShipmentMatch[1]; // "26"
-    const seqNum = compactShipmentMatch[2]; // "00012"
-    const yearFull = `20${yearShort}`; // "2026"
-    formats.push(`SO-${yearFull}-${seqNum}`); // Very old expanded format
-    formats.push(`C-SO-${yearFull}-${seqNum}`); // Old customer expanded format
-    formats.push(`C-SO-${yearShort}${seqNum}`); // Current customer format
+  // The digits after a known prefix (SO2600012 / C-SO-2600064 → 2600012 / 2600064)
+  let digits: string | null = null;
+  const prefix = matchPrefix(soNumber, [...prefixes.customerOrder, ...prefixes.shipment]);
+  if (prefix) {
+    const rest = soNumber.slice(prefix.length);
+    if (/^\d+$/.test(rest)) {
+      digits = rest;
+    }
   }
 
-  // Pattern 2: C-SO-2600064 (current customer format C-SO-YYNNNNN) -> Multiple formats
-  const currentCustomerMatch = soNumber.match(/^C-SO-(\d{2})(\d{5})$/i);
-  if (currentCustomerMatch && currentCustomerMatch[1] && currentCustomerMatch[2]) {
-    const yearShort = currentCustomerMatch[1]; // "26"
-    const seqNum = currentCustomerMatch[2]; // "00064"
-    const yearFull = `20${yearShort}`; // "2026"
-    formats.push(`C-SO-${yearFull}-${seqNum}`); // Old expanded customer format
-    formats.push(`SO-${yearFull}-${seqNum}`); // Very old expanded format
-    formats.push(`SO${yearShort}${seqNum}`); // Compact shipment format
+  // Old expanded formats: C-SO-2026-00012 / SO-2026-00012 → 2600012
+  const expandedMatch = soNumber.match(/^(?:C-SO|SO)-(\d{4})-(\d{5})$/i);
+  if (!digits && expandedMatch && expandedMatch[1] && expandedMatch[2]) {
+    digits = `${expandedMatch[1].slice(2)}${expandedMatch[2]}`;
   }
 
-  // Pattern 3: C-SO-2026-00012 (old expanded customer format) -> Multiple formats
-  const expandedCustomerMatch = soNumber.match(/^C-SO-(\d{4})-(\d{5})$/i);
-  if (expandedCustomerMatch && expandedCustomerMatch[1] && expandedCustomerMatch[2]) {
-    const yearFull = expandedCustomerMatch[1]; // "2026"
-    const seqNum = expandedCustomerMatch[2]; // "00012"
-    const yearShort = yearFull.slice(2); // "26"
-    formats.push(`C-SO-${yearShort}${seqNum}`); // Current customer format
-    formats.push(`SO-${yearFull}-${seqNum}`); // Very old expanded format
-    formats.push(`SO${yearShort}${seqNum}`); // Compact shipment format
-  }
-
-  // Pattern 4: SO-2026-00012 (very old expanded format) -> Multiple formats
-  const expandedMatch = soNumber.match(/^SO-(\d{4})-(\d{5})$/i);
-  if (expandedMatch && expandedMatch[1] && expandedMatch[2]) {
-    const yearFull = expandedMatch[1]; // "2026"
-    const seqNum = expandedMatch[2]; // "00012"
-    const yearShort = yearFull.slice(2); // "26"
-    formats.push(`C-SO-${yearFull}-${seqNum}`); // Old expanded customer format
-    formats.push(`C-SO-${yearShort}${seqNum}`); // Current customer format
-    formats.push(`SO${yearShort}${seqNum}`); // Compact shipment format
+  if (digits) {
+    for (const p of [...prefixes.customerOrder, ...prefixes.shipment]) {
+      formats.push(`${p}${digits}`.toUpperCase());
+    }
+    // Old expanded spellings of a YYNNNNN number
+    const yyMatch = digits.match(/^(\d{2})(\d{5})$/);
+    if (yyMatch && yyMatch[1] && yyMatch[2]) {
+      const yearFull = `20${yyMatch[1]}`;
+      formats.push(`SO-${yearFull}-${yyMatch[2]}`); // Very old expanded format
+      formats.push(`C-SO-${yearFull}-${yyMatch[2]}`); // Old customer expanded format
+    }
   }
 
   return [...new Set(formats)]; // Remove duplicates
@@ -329,10 +345,13 @@ function toShipmentReference(row: Record<string, unknown>): ShipmentReference {
  * - C-SO-2026-00012 (old expanded customer format - backward compatibility)
  * - SO-2026-00012 (very old expanded format - backward compatibility)
  */
-/** PO2600034 / PO-2600034 → both spellings */
-function purchaseOrderFormats(reference: string): string[] {
-  const digits = reference.replace(/^PO-?/, '');
-  return [...new Set([reference, `PO-${digits}`, `PO${digits}`])];
+/** PO2600034 / PO-2600034 → every PO prefix (Settings > Document Numbers) */
+function purchaseOrderFormats(reference: string, prefixes: NumberPrefixes): string[] {
+  // const digits = reference.replace(/^PO-?/, '');
+  // return [...new Set([reference, `PO-${digits}`, `PO${digits}`])];
+  const prefix = matchPrefix(reference, prefixes.purchaseOrder);
+  const digits = prefix ? reference.slice(prefix.length) : reference;
+  return [...new Set([reference, ...prefixes.purchaseOrder.map((p) => `${p}${digits}`)])];
 }
 
 /** Newest shipment of the first purchase order found among these numbers */
@@ -378,19 +397,26 @@ export async function findShipmentByReference(
   // C-SO… is a customer sales order; PO… is our purchase order; SO… in a
   // shipping email is the Shipment Order (load), the shipment created from
   // PO-… (PO-2600034 → SO2600034)
-  const isCustomerOrder = !!reference && reference.startsWith('C-');
-  const isPurchaseOrder = !!reference && reference.startsWith('PO');
+  // Dec 10 2026: prefixes from Settings > Document Numbers (were 'C-' and 'PO')
+  const prefixes = await loadNumberPrefixes();
+  // const isCustomerOrder = !!reference && reference.startsWith('C-');
+  // const isPurchaseOrder = !!reference && reference.startsWith('PO');
+  const isCustomerOrder = !!reference && isCustomerOrderNumber(reference, prefixes.customerOrder);
+  const isPurchaseOrder = !!reference && !isCustomerOrder && !!matchPrefix(reference, prefixes.purchaseOrder);
 
   // PRIORITY 1a: purchase order number → that PO's shipment
   if (reference && isPurchaseOrder) {
-    const byPurchaseOrder = await findShipmentByPurchaseOrder(supabase, purchaseOrderFormats(reference), reference);
+    const byPurchaseOrder = await findShipmentByPurchaseOrder(supabase, purchaseOrderFormats(reference, prefixes), reference);
     if (byPurchaseOrder) {
       return byPurchaseOrder;
     }
   }
 
   if (reference && !isCustomerOrder && !isPurchaseOrder) {
-    const shipmentFormats = normalizeSoNumber(reference).filter((f) => !f.startsWith('C-'));
+    // const shipmentFormats = normalizeSoNumber(reference).filter((f) => !f.startsWith('C-'));
+    const shipmentFormats = normalizeSoNumber(reference, prefixes).filter(
+      (f) => !isCustomerOrderNumber(f, prefixes.customerOrder) && !f.startsWith('C-SO-')
+    );
 
     // PRIORITY 1: Shipment Order number = shipments.shipment_number
     const { data: byNumber } = await supabase
@@ -409,7 +435,12 @@ export async function findShipmentByReference(
 
     // PRIORITY 2: the load's purchase order (the shipment got another number
     // because SO… was taken)
-    const poNumbers = shipmentFormats.filter((f) => /^SO\d/.test(f)).map((f) => `PO-${f.slice(2)}`);
+    // const poNumbers = shipmentFormats.filter((f) => /^SO\d/.test(f)).map((f) => `PO-${f.slice(2)}`);
+    const poNumbers = shipmentFormats.flatMap((f) => {
+      const shipmentPrefix = matchPrefix(f, prefixes.shipment);
+      const rest = shipmentPrefix ? f.slice(shipmentPrefix.length) : '';
+      return shipmentPrefix && /^\d/.test(rest) ? [`${prefixes.purchaseOrder[0]}${rest}`] : [];
+    });
     const byPurchaseOrder = await findShipmentByPurchaseOrder(supabase, poNumbers, reference);
     if (byPurchaseOrder) {
       return byPurchaseOrder;
@@ -421,7 +452,8 @@ export async function findShipmentByReference(
     const { data: salesOrder } = await supabase
       .from('sales_orders')
       .select('id')
-      .in('order_number', [...normalizeSoNumber(reference), reference.replace(/^C-SO-?/, 'C-SO')])
+      // .in('order_number', [...normalizeSoNumber(reference), reference.replace(/^C-SO-?/, 'C-SO')])
+      .in('order_number', normalizeSoNumber(reference, prefixes))
       .is('deleted_at', null)
       .limit(1)
       .maybeSingle();
@@ -438,6 +470,51 @@ export async function findShipmentByReference(
 
       if (bySalesOrder) {
         console.log(`[Shipping] Matched by sales order: ${reference} → ${bySalesOrder.shipment_number}`);
+        return toShipmentReference(bySalesOrder);
+      }
+    }
+  }
+
+  // PRIORITY 3b (Dec 10 2026): the exact number in another format, for
+  // prefixes changed in Settings > Document Numbers (e.g. a PO prefix that
+  // does not start with "PO"). Only runs when nothing above matched.
+  if (reference) {
+    const { data: exactShipment } = await supabase
+      .from('shipments')
+      .select(SHIPMENT_REFERENCE_SELECT)
+      .eq('shipment_number', reference)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (exactShipment) {
+      console.log(`[Shipping] Matched by exact shipment number: ${reference}`);
+      return toShipmentReference(exactShipment);
+    }
+
+    const byExactPurchaseOrder = await findShipmentByPurchaseOrder(supabase, [reference], reference);
+    if (byExactPurchaseOrder) {
+      return byExactPurchaseOrder;
+    }
+
+    const { data: exactSalesOrder } = await supabase
+      .from('sales_orders')
+      .select('id')
+      .eq('order_number', reference)
+      .is('deleted_at', null)
+      .limit(1)
+      .maybeSingle();
+    if (exactSalesOrder) {
+      const { data: bySalesOrder } = await supabase
+        .from('shipments')
+        .select(SHIPMENT_REFERENCE_SELECT)
+        .eq('sales_order_id', exactSalesOrder.id)
+        .is('deleted_at', null)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (bySalesOrder) {
+        console.log(`[Shipping] Matched by exact sales order number: ${reference} → ${bySalesOrder.shipment_number}`);
         return toShipmentReference(bySalesOrder);
       }
     }
