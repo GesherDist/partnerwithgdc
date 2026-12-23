@@ -3,7 +3,7 @@
 /**
  * Dashboard targets actions (Settings > Dashboard Targets, Nov 7 2026)
  *
- * View: settings.view_module. Save: settings.edit (audit logged).
+ * View: settings.view_module. Save: settings.edit_dashboard_targets (audit logged).
  */
 
 import { revalidatePath } from 'next/cache';
@@ -21,7 +21,7 @@ export async function getDashboardTargetsSettings(): Promise<ActionResult<Dashbo
     return { success: false, error: 'Permission denied: settings.view_module' };
   }
   const targets = await getDashboardTargets();
-  return { success: true, data: { ...targets, canEdit: hasPermission(user, 'settings.edit') } };
+  return { success: true, data: { ...targets, canEdit: hasPermission(user, 'settings.edit_dashboard_targets') } };
 }
 
 export async function updateDashboardTargets(input: {
@@ -32,8 +32,8 @@ export async function updateDashboardTargets(input: {
   if (!user) {
     return { success: false, error: 'Authentication required' };
   }
-  if (!hasPermission(user, 'settings.edit')) {
-    return { success: false, error: 'Permission denied: settings.edit' };
+  if (!hasPermission(user, 'settings.edit_dashboard_targets')) {
+    return { success: false, error: 'Permission denied: settings.edit_dashboard_targets' };
   }
 
   const before = await getDashboardTargets();

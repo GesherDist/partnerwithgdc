@@ -7,7 +7,7 @@
  * Purchase Order, Shipment Order, Pick Ticket and Packing List numbers, in one
  * table with a live "next number" preview per row. A change applies to the
  * next number only; existing numbers keep their format. Editing needs
- * settings.edit; every saved row is audit logged.
+ * settings.edit_document_numbers; every saved row is audit logged.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -430,7 +430,7 @@ export function DocumentNumberSettings() {
               <p className="text-xs text-muted-foreground">
                 After a prefix change the running number continues (earlier prefixes are still counted). Pick tickets
                 and packing lists use their own counter.
-                {!loaded.canEdit && ' You can view these formats; editing needs the Settings edit permission.'}
+                {!loaded.canEdit && ' You can view these formats; editing needs the Edit Document Numbers permission.'}
               </p>
             </>
           )}

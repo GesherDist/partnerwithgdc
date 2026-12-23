@@ -5,7 +5,7 @@
  *
  * Add / edit / reorder order series (GDC 0, GDC 1, ...). Records store the
  * code as text, so a used code is locked and a used series can only be set
- * inactive, never deleted. Editing needs settings.edit; changes are audit
+ * inactive, never deleted. Editing needs settings.edit_order_series; changes are audit
  * logged.
  */
 
@@ -440,7 +440,7 @@ export function OrderSeriesSettings() {
               <p className="text-xs text-muted-foreground">
                 After adding a series, set its tire costs in Products → cycle costs; without one, COGS uses the
                 product&apos;s purchase cost.
-                {!data.canEdit && ' You can view the series; editing needs the Settings edit permission.'}
+                {!data.canEdit && ' You can view the series; editing needs the Edit Order Series permission.'}
               </p>
             </>
           )}

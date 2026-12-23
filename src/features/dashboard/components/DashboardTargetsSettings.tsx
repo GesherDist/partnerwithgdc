@@ -5,7 +5,7 @@
  *
  * Monthly revenue target and margin target used by the dashboard (Revenue card,
  * Revenue Trend, Blended Margin card, Margin Analysis). QuickBooks has no budget
- * for Gesher, so they are set here. Editing needs settings.edit.
+ * for Gesher, so they are set here. Editing needs settings.edit_dashboard_targets.
  */
 
 import { useEffect, useState } from 'react';
@@ -145,7 +145,7 @@ export function DashboardTargetsSettings() {
                     ? `Last saved ${format(new Date(loaded.updatedAt), 'MMM d, yyyy h:mm a')}${loaded.updatedByName ? ` by ${loaded.updatedByName}` : ''}`
                     : // Before Nov 9 2026: 'Default values ($220,000 / 30%), not saved yet'
                       'Default values ($400,000 / 18%), not saved yet'}
-                  {!loaded.canEdit && ' · You can view these targets; editing needs the Settings edit permission'}
+                  {!loaded.canEdit && ' · You can view these targets; editing needs the Edit Dashboard Targets permission'}
                 </p>
                 {loaded.canEdit && (
                   <Button onClick={handleSave} disabled={saving || !changed || !revenueValid || !marginValid}>

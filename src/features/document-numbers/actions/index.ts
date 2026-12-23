@@ -3,7 +3,7 @@
 /**
  * Document number actions (Settings > Document Numbers, Dec 10 2026)
  *
- * View: settings.view_module. Preview / save: settings.edit (save is audit logged).
+ * View: settings.view_module. Preview / save: settings.edit_document_numbers (save is audit logged).
  */
 
 import { revalidatePath } from 'next/cache';
@@ -47,7 +47,7 @@ export async function getDocumentNumberSettings(): Promise<ActionResult<Document
     })
   );
 
-  return { success: true, data: { formats, canEdit: hasPermission(user, 'settings.edit') } };
+  return { success: true, data: { formats, canEdit: hasPermission(user, 'settings.edit_document_numbers') } };
 }
 
 /** Next number for an unsaved format (live preview while editing) */
@@ -59,8 +59,8 @@ export async function previewDocumentNumberFormat(
   if (!user) {
     return { success: false, error: 'Authentication required' };
   }
-  if (!hasPermission(user, 'settings.edit')) {
-    return { success: false, error: 'Permission denied: settings.edit' };
+  if (!hasPermission(user, 'settings.edit_document_numbers')) {
+    return { success: false, error: 'Permission denied: settings.edit_document_numbers' };
   }
   if (!DOCUMENT_NUMBER_TYPES.includes(docType)) {
     return { success: false, error: 'Unknown document type' };
@@ -85,8 +85,8 @@ export async function updateDocumentNumberFormat(
   if (!user) {
     return { success: false, error: 'Authentication required' };
   }
-  if (!hasPermission(user, 'settings.edit')) {
-    return { success: false, error: 'Permission denied: settings.edit' };
+  if (!hasPermission(user, 'settings.edit_document_numbers')) {
+    return { success: false, error: 'Permission denied: settings.edit_document_numbers' };
   }
 
   const before = (await getDocumentNumberFormats())[docType];

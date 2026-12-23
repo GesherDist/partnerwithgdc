@@ -5,7 +5,7 @@
  *
  * List: any signed-in user (dropdowns, dashboard tabs).
  * Settings view: settings.view_module. Add / edit / reorder / delete:
- * settings.edit, audit logged.
+ * settings.edit_order_series, audit logged.
  */
 
 import { revalidatePath } from 'next/cache';
@@ -42,8 +42,8 @@ async function requireEditor() {
   if (!user) {
     return { ok: false as const, result: { success: false as const, error: 'Authentication required' } };
   }
-  if (!hasPermission(user, 'settings.edit')) {
-    return { ok: false as const, result: { success: false as const, error: 'Permission denied: settings.edit' } };
+  if (!hasPermission(user, 'settings.edit_order_series')) {
+    return { ok: false as const, result: { success: false as const, error: 'Permission denied: settings.edit_order_series' } };
   }
   return { ok: true as const, user };
 }
@@ -71,7 +71,7 @@ export async function getOrderSeriesSettingsData(): Promise<ActionResult<OrderSe
     return { success: false, error: 'Permission denied: settings.view_module' };
   }
   const { items, tableReady, readError } = await getOrderSeriesSettings();
-  return { success: true, data: { items, tableReady, readError, canEdit: hasPermission(user, 'settings.edit') } };
+  return { success: true, data: { items, tableReady, readError, canEdit: hasPermission(user, 'settings.edit_order_series') } };
 }
 
 export async function addOrderSeries(input: OrderSeriesInput): Promise<ActionResult<OrderSeriesItem>> {
