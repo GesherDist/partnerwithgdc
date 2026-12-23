@@ -1105,6 +1105,7 @@ async function createPurchaseOrderFromSalesOrder(
         status: 'draft',
         currency_code: salesOrder.currencyCode || 'USD',
         warehouse_id: salesOrder.warehouseId,
+        order_series: salesOrder.orderSeries || null, // Without it the PO shows in no GDC tab
         subtotal: subtotal,
         tax_total: 0,
         shipping_cost: 0,

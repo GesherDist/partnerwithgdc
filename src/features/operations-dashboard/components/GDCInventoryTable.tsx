@@ -562,7 +562,8 @@ export function GDCInventoryTable({ orderSeries, data, uniqueSkus, loadError, on
                         >
                           <Eye className="h-3.5 w-3.5" />
                         </Button>
-                        {onEdit && (
+                        {/* No shipment to edit yet; the PO is changed in Purchase Orders */}
+                        {onEdit && !item.hasNoShipment && (
                           <Button
                             variant="ghost"
                             size="icon"

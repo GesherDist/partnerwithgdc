@@ -313,6 +313,7 @@ export interface GDCInventoryItem {
   actionRequired: string;
   notes: string;
   isUnallocated?: boolean;    // True if PO has no linked Sales Order (speculative inventory)
+  hasNoShipment?: boolean;    // PO without a shipment yet (GDCInventoryData.pendingItems)
   // 🆕 NEW: Fulfillment allocation fields
   fulfillmentSource: FulfillmentSource | null;       // Fulfillment source - only set when C-SO mapped
   allocatedToDealerName: string | null;              // Dealer name if allocated
@@ -325,6 +326,13 @@ export interface GDCInventoryItem {
 export interface GDCInventoryData {
   orderSeries: string;        // e.g., "GDC 1"
   items: GDCInventoryItem[];
+  /**
+   * POs that have no shipment yet, any status except cancelled (Dec 24 2026,
+   * Jenny: leadership sees what is coming). They move to items once the shipment
+   * exists. Shown in the GDC tab only; kept apart from items so the
+   * KPI cards, SKU breakdown and status mix do not count them.
+   */
+  pendingItems?: GDCInventoryItem[];
   uniqueSkus: SKUColumnInfo[];
   error?: string;             // Set when the series failed to load (items is then empty)
 }

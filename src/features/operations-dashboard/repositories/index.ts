@@ -2111,6 +2111,8 @@ export async function getGDCInventoryByOrderSeries(
   // Build result items from Purchase Orders
   // ============================================
   const result: GDCInventoryItem[] = [];
+  // POs without a shipment yet: returned apart, the GDC tab shows them
+  const pendingItems: GDCInventoryItem[] = [];
   let allocatedCount = 0;
   let unallocatedCount = 0;
 
@@ -2121,14 +2123,12 @@ export async function getGDCInventoryByOrderSeries(
     const shipment = shipmentByPO.get(po.id);
 
     // ============================================
-    // FILTER: Only include POs that have shipments
-    // Business Logic: PO should only appear in Operations Dashboard
-    // AFTER shipment is created (tracking starts)
+    // POs without a shipment (Dec 24 2026; they were skipped before)
+    // Every PO shows in its GDC tab as soon as it is created, whatever its
+    // status. Until its shipment exists it goes to pendingItems: shown in the
+    // GDC tab only and not counted in any KPI
     // ============================================
-    if (!shipment) {
-      console.log(`[GDC] Skipping PO ${po.po_number} - No shipment exists`);
-      return; // Skip PO without shipment
-    }
+    const hasNoShipment = !shipment;
 
     // Skip delivered shipments based on filter:
     // - If status filter = "DELIVERED" → show only delivered
@@ -2138,6 +2138,9 @@ export async function getGDCInventoryByOrderSeries(
 
     if (filters?.status) {
       // Status filter is active
+      if (hasNoShipment) {
+        return; // The filter lists load statuses only; a PO without a shipment has none yet
+      }
       if (filters.status === 'DELIVERED' && !isDelivered) {
         return; // Skip non-delivered when filter is DELIVERED
       } else if (filters.status !== 'DELIVERED' && isDelivered) {
@@ -2285,6 +2288,10 @@ export async function getGDCInventoryByOrderSeries(
     if (shipment?.load_status) {
       displayStatus = shipment.load_status.toUpperCase();
     }
+    // purchase_orders.load_status defaults to 'open', so show the PO's own status (draft, sent, ...)
+    if (hasNoShipment) {
+      displayStatus = po.status;
+    }
 
     // Calculate qtyDelivered first, then compute outstandingQty
     const qtyDelivered = shipment?.qty_delivered ?? linkedSO?.qty_delivered ?? po.qty_delivered ?? 0;
@@ -2357,6 +2364,7 @@ export async function getGDCInventoryByOrderSeries(
       actionRequired: po.internal_notes || '',
       notes: '',
       isUnallocated: !isAllocated,
+      hasNoShipment,
       // 🆕 NEW: Fulfillment allocation fields
       // Only show fulfillmentSource when Customer SO (C-SO) is mapped, not for internal SOs
       // C-SO order_number starts with "C-SO-", internal SOs start with "SO"
@@ -2371,7 +2379,7 @@ export async function getGDCInventoryByOrderSeries(
     };
 
     console.log(`[GDC] Item ${index + 1} orderSeries:`, itemData.orderSeries, 'Type:', typeof itemData.orderSeries);
-    result.push(itemData);
+    (hasNoShipment ? pendingItems : result).push(itemData);
   });
 
   // ============================================
@@ -2604,7 +2612,7 @@ export async function getGDCInventoryByOrderSeries(
 
   console.log(`[GDC] ========== Finished fetching ${orderSeries} (${result.length} rows displayed from ${purchaseOrders?.length || 0} POs + ${salesOrdersWithAllocations?.length || 0} SOs, ${uniqueSkus.length} SKUs) ==========`);
 
-  return { orderSeries, items: result, uniqueSkus };
+  return { orderSeries, items: result, pendingItems, uniqueSkus };
 }
 
 // ============================================

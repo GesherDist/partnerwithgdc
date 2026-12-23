@@ -477,6 +477,11 @@ export function OperationsPageContent() {
         {/* Dynamic GDC Tabs - Purchase Orders by Order Series */}
         {gdcTabCodes.map((code) => {
           const gdcData = data.gdcInventories?.find((g) => g.orderSeries === code);
+          // Loads, then POs that have no shipment yet, numbered as one list
+          const gdcRows = [...(gdcData?.items ?? []), ...(gdcData?.pendingItems ?? [])].map((item, index) => ({
+            ...item,
+            no: index + 1,
+          }));
           return (
             <TabsContent
               key={code}
@@ -485,7 +490,7 @@ export function OperationsPageContent() {
             >
               <GDCInventoryTable
                 orderSeries={code}
-                data={gdcData?.items || []}
+                data={gdcRows}
                 uniqueSkus={gdcData?.uniqueSkus || []}
                 loadError={gdcData?.error}
                 onView={handleViewGDCItem}

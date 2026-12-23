@@ -209,6 +209,12 @@ export function CreatePurchaseOrderDrawer({
       toast.error('Please add at least one item');
       return;
     }
+    // Without a series the PO shows in no GDC tab (a linked PO takes its sales order's series)
+    if (!data.orderSeries && !data.salesOrderId) {
+      form.setError('orderSeries', { message: 'Order Series is required' });
+      toast.error('Please select an Order Series');
+      return;
+    }
 
     startTransition(async () => {
       try {
