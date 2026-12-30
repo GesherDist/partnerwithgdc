@@ -488,11 +488,11 @@ export const salesOrderService = {
   },
 
   /**
-   * Change line prices on a confirmed / processing order (Ankur, Nov 4 2026):
-   * unit price, discount and tax only. Product and quantity stay locked
-   * because allocations, pick tickets and inventory depend on them. Draft and
-   * pending orders keep the full Edit. `warning` is set when the order already
-   * has an invoice, which then needs the same change.
+   * Change line prices on an order in any status (Ankur, Nov 4 2026; all
+   * statuses since Dec 30 2026): unit price, discount and tax only. Product and
+   * quantity stay locked because allocations, pick tickets and inventory depend
+   * on them. Draft and pending orders also keep the full Edit. `warning` is set
+   * when the order is already invoiced, as the invoice needs the same change.
    */
   async updateItemPrices(
     id: string,
@@ -548,9 +548,13 @@ export const salesOrderService = {
         .eq('sales_order_id', id)
         .is('deleted_at', null)
         .neq('status', 'cancelled');
-      const warning = count
-        ? 'This order already has an invoice. Update the invoice too so it matches the new prices.'
-        : undefined;
+      // Invoices are raised in QuickBooks, so an invoiced order may have none here
+      const warning =
+        existing.status === 'invoiced'
+          ? 'This order is already invoiced. Update the invoice in QuickBooks too so it matches the new prices.'
+          : count
+            ? 'This order already has an invoice. Update the invoice too so it matches the new prices.'
+            : undefined;
 
       return { success: true, data: order!, warning };
     } catch (error) {

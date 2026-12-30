@@ -3,7 +3,7 @@
 /**
  * EditOrderPricesDialog
  *
- * Change line prices on a confirmed / processing sales order: unit price,
+ * Change line prices on a sales order in any status: unit price,
  * discount % and tax % only. Product and quantity stay locked because
  * allocations, pick tickets and inventory depend on them (Ankur, Nov 4 2026).
  */
@@ -149,6 +149,12 @@ export function EditOrderPricesDialog({ order, open, onOpenChange, onSaved }: Ed
             quantity are locked because allocations and pick tickets depend on them.
           </DialogDescription>
         </DialogHeader>
+
+        {order.status === 'invoiced' && (
+          <p className="text-sm text-amber-600">
+            This order is already invoiced. Change the invoice in QuickBooks too, it is not updated from here.
+          </p>
+        )}
 
         <div className="max-h-[60vh] overflow-y-auto">
           <Table>

@@ -369,8 +369,8 @@ export async function updateSalesOrderProductSource(
 }
 
 /**
- * Change line prices on a confirmed / processing order (Edit Prices dialog).
- * Amounts are in cents. `warning` is set when the order already has an invoice.
+ * Change line prices on an order in any status (Edit Prices dialog).
+ * Amounts are in cents. `warning` is set when the order is already invoiced.
  */
 export async function updateSalesOrderItemPrices(
   orderId: string,

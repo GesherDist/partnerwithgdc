@@ -491,7 +491,7 @@ export function ViewSalesOrderDrawer({
 
   // Can only edit draft or pending orders (and must have permission)
   const canEdit = order && ['draft', 'pending'].includes(order.status) && canEditPermission;
-  // Confirmed / processing orders: only line prices can change
+  // Any status: line prices can change (Dec 30 2026)
   const canEditPrices = order && PRICE_EDITABLE_ORDER_STATUSES.includes(order.status) && canEditPermission;
   // Order number: pencil next to it, any status except cancelled (Ankur, Nov 11 2026)
   const canChangeNumber = Boolean(order && order.status !== 'cancelled' && canEditPermission);
@@ -1121,7 +1121,7 @@ export function ViewSalesOrderDrawer({
           </AlertDialogContent>
         </AlertDialog>
 
-        {/* Edit Prices Dialog (confirmed / processing orders) */}
+        {/* Edit Prices Dialog (any status) */}
         {order && canEditPrices && (
           <EditOrderPricesDialog
             order={order}
