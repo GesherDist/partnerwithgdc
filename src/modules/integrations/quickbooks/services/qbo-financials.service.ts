@@ -830,7 +830,7 @@ async function fetchQuery(access: QboAccess, sql: string, include?: string): Pro
 
 /** All rows of a query, 1,000 per page (QuickBooks maximum) */
 // async function fetchQueryAll<T>(access: QboAccess, entity: string, select: string, where: string): Promise<T[]> {
-async function fetchQueryAll<T>(access: QboAccess, entity: string, select: string, where: string, include?: string): Promise<T[]> {
+export async function fetchQueryAll<T>(access: QboAccess, entity: string, select: string, where: string, include?: string): Promise<T[]> {
   const rows: T[] = [];
   for (let start = 1; start < 100_000; start += 1000) {
     // const page = await fetchQuery(access, `SELECT ${select} FROM ${entity} WHERE ${where} STARTPOSITION ${start} MAXRESULTS 1000`);

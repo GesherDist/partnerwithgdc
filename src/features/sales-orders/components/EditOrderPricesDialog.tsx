@@ -8,7 +8,7 @@
  * allocations, pick tickets and inventory depend on them (Ankur, Nov 4 2026).
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -31,7 +31,7 @@ import {
   TableRow,
 } from '@/shared/components/ui/table';
 
-import { updateSalesOrderItemPrices } from '../actions';
+import { checkSalesOrderQboInvoice, updateSalesOrderItemPrices } from '../actions';
 import type { SalesOrderWithItems } from '../types';
 
 interface EditOrderPricesDialogProps {
@@ -62,6 +62,31 @@ function toRows(order: SalesOrderWithItems): PriceRow[] {
   }));
 }
 
+/** QuickBooks invoice for this order; 'unknown' when QuickBooks could not be read */
+type InvoiceCheck = { state: 'checking' | 'none' | 'unknown' } | { state: 'found'; label: string };
+
+async function checkInvoice(orderId: string): Promise<InvoiceCheck> {
+  try {
+    const result = await checkSalesOrderQboInvoice(orderId);
+    if (!result.success || !result.data?.checked) {
+      return { state: 'unknown' };
+    }
+    const { found, invoiceNumbers } = result.data;
+    if (!found) {
+      return { state: 'none' };
+    }
+    return {
+      state: 'found',
+      label:
+        invoiceNumbers.length === 0
+          ? 'the invoice'
+          : `invoice${invoiceNumbers.length > 1 ? 's' : ''} ${invoiceNumbers.join(', ')}`,
+    };
+  } catch {
+    return { state: 'unknown' };
+  }
+}
+
 export function EditOrderPricesDialog({ order, open, onOpenChange, onSaved }: EditOrderPricesDialogProps) {
   const [rows, setRows] = useState<PriceRow[]>(() => toRows(order));
   const [isSaving, setIsSaving] = useState(false);
@@ -72,6 +97,29 @@ export function EditOrderPricesDialog({ order, open, onOpenChange, onSaved }: Ed
       setRows(toRows(order));
     }
   }, [open, order]);
+
+  // Invoiced orders are known to have an invoice; for any other status ask
+  // QuickBooks, as an invoice can exist there before the order is closed out
+  const isInvoiced = order.status === 'invoiced';
+  const [invoiceCheck, setInvoiceCheck] = useState<InvoiceCheck>({ state: 'checking' });
+  const invoiceCheckRef = useRef<Promise<InvoiceCheck> | null>(null);
+  useEffect(() => {
+    if (!open || isInvoiced) {
+      return;
+    }
+    let active = true;
+    setInvoiceCheck({ state: 'checking' });
+    const check = checkInvoice(order.id);
+    invoiceCheckRef.current = check;
+    void check.then((value) => {
+      if (active) {
+        setInvoiceCheck(value);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, isInvoiced, order.id]);
 
   const update = (itemId: string, field: keyof Omit<PriceRow, 'itemId'>, value: string) => {
     setRows((current) => current.map((row) => (row.itemId === itemId ? { ...row, [field]: value } : row)));
@@ -123,9 +171,29 @@ export function EditOrderPricesDialog({ order, open, onOpenChange, onSaved }: Ed
     try {
       const result = await updateSalesOrderItemPrices(order.id, changes);
       if (result.success) {
-        toast.success(`Prices updated on ${order.orderNumber}`);
-        if (result.warning) {
-          toast.warning(result.warning, { duration: 10000 });
+        // Messages stay until closed: the invoice still has to be changed by hand
+        const sticky = { duration: Infinity, closeButton: true };
+        const pendingCheck = isInvoiced ? null : invoiceCheckRef.current;
+        if (isInvoiced && result.warning) {
+          toast.warning(result.warning, sticky);
+        } else {
+          toast.success(`Prices updated on ${order.orderNumber}`);
+          // The QuickBooks answer (at most 10 seconds after the dialog opened)
+          void pendingCheck?.then((check) => {
+            if (check.state === 'found') {
+              toast.warning(
+                `${order.orderNumber} price updated in ERP. QuickBooks already has an invoice for this order, so please update ${check.label} manually in QuickBooks.`,
+                sticky
+              );
+            } else if (result.warning) {
+              toast.warning(result.warning, sticky);
+            } else if (check.state === 'unknown') {
+              toast.warning(
+                `Could not check QuickBooks for ${order.orderNumber}. If it already has an invoice there, please update it manually.`,
+                sticky
+              );
+            }
+          });
         }
         onOpenChange(false);
         onSaved();
@@ -152,7 +220,23 @@ export function EditOrderPricesDialog({ order, open, onOpenChange, onSaved }: Ed
 
         {order.status === 'invoiced' && (
           <p className="text-sm text-amber-600">
-            This order is already invoiced. Change the invoice in QuickBooks too, it is not updated from here.
+            {order.orderNumber} is already invoiced. Saving updates the price in ERP only. You will need to
+            update {order.qboInvoiceNumber ? `invoice ${order.qboInvoiceNumber}` : 'the invoice'} manually in
+            QuickBooks.
+          </p>
+        )}
+        {!isInvoiced && invoiceCheck.state === 'checking' && (
+          <p className="text-sm text-muted-foreground">Checking QuickBooks for an invoice…</p>
+        )}
+        {!isInvoiced && invoiceCheck.state === 'found' && (
+          <p className="text-sm text-amber-600">
+            QuickBooks already has an invoice for {order.orderNumber}. Saving updates the price in ERP only. You
+            will need to update {invoiceCheck.label} manually in QuickBooks.
+          </p>
+        )}
+        {!isInvoiced && invoiceCheck.state === 'unknown' && (
+          <p className="text-sm text-muted-foreground">
+            Could not check QuickBooks. If this order already has an invoice there, update it manually.
           </p>
         )}
 

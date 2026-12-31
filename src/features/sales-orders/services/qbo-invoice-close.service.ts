@@ -20,7 +20,7 @@
 import { db } from '@/shared/lib/supabase/database';
 import { getApiBaseUrl } from '@/modules/integrations/quickbooks/lib/oauth';
 import { QBO_API_MINOR_VERSION } from '@/modules/integrations/quickbooks/lib/constants';
-import { getQboAccess } from '@/modules/integrations/quickbooks/services/qbo-financials.service';
+import { fetchQueryAll, getQboAccess } from '@/modules/integrations/quickbooks/services/qbo-financials.service';
 import type { QuickBooksEnvironment } from '@/modules/integrations/quickbooks/types';
 import { salesOrderService } from './sales-order.service';
 import { ORDER_STATUS_TRANSITIONS, type OrderStatus } from '../types';
@@ -31,6 +31,7 @@ interface QboInvoice {
   Id?: string;
   DocNumber?: string;
   TxnDate?: string;
+  TotalAmt?: number;
   PrivateNote?: string;
   CustomerMemo?: { value?: string };
   // CustomField?: Array<{ StringValue?: string }>;
@@ -264,4 +265,105 @@ export async function closeSalesOrdersForQboInvoice(
     result.note = `No ERP sales order matches SO ${Array.from(digits).join(', ')}`;
   }
   return result;
+}
+
+// ============================================
+// Order → QuickBooks invoice (Edit Prices message, Dec 31 2026)
+// ============================================
+
+/** SO numbers written on an invoice: the "SO Number" field, else its texts (same rules as above) */
+function writtenSoDigits(invoice: QboInvoice): string[] {
+  const fromField = (invoice.CustomField ?? [])
+    .filter((f) => f.Name && SO_NUMBER_FIELD.test(f.Name))
+    .flatMap((f) => linkedDocDigits(f.StringValue));
+  if (fromField.length > 0) {
+    return fromField;
+  }
+  return [
+    invoice.DocNumber,
+    invoice.PrivateNote,
+    invoice.CustomerMemo?.value,
+    ...(invoice.CustomField ?? []).map((f) => f.StringValue),
+  ].flatMap((t) => soDigits(t));
+}
+
+/** Invoices for the order with these digits; `linkedIds`: its QuickBooks sales orders / estimates ("Type:Id") */
+export function matchInvoicesToOrder(invoices: QboInvoice[], digits: string, linkedIds: Set<string>): QboInvoice[] {
+  return invoices.filter((invoice) => {
+    // A voided invoice stays in QuickBooks with a zero total
+    if (invoice.TotalAmt === 0 && /^\s*voided/i.test(invoice.PrivateNote ?? '')) {
+      return false;
+    }
+    return (
+      (invoice.LinkedTxn ?? []).some((l) => linkedIds.has(`${l.TxnType}:${l.TxnId}`)) ||
+      writtenSoDigits(invoice).includes(digits)
+    );
+  });
+}
+
+export interface QboInvoiceLookup {
+  /** false: QuickBooks could not be read, so nothing is known */
+  checked: boolean;
+  /** An invoice for this order exists in QuickBooks */
+  found: boolean;
+  invoiceNumbers: string[];
+}
+
+/** Server actions run one at a time, so a slow lookup would hold up "Save Prices" */
+const LOOKUP_LIMIT_MS = 10_000;
+
+/**
+ * Does QuickBooks already have an invoice for this ERP order? Read-only.
+ * Covers orders whose status is not "invoiced" yet (e.g. webhook missed).
+ * Answers "not checked" when QuickBooks takes longer than LOOKUP_LIMIT_MS.
+ */
+export async function findQboInvoicesForOrder(orderNumber: string): Promise<QboInvoiceLookup> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<QboInvoiceLookup>((resolve) => {
+    timer = setTimeout(() => resolve({ checked: false, found: false, invoiceNumbers: [] }), LOOKUP_LIMIT_MS);
+  });
+  try {
+    return await Promise.race([lookUpQboInvoices(orderNumber), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function lookUpQboInvoices(orderNumber: string): Promise<QboInvoiceLookup> {
+  const unknown: QboInvoiceLookup = { checked: false, found: false, invoiceNumbers: [] };
+  const digits = orderNumber.replace(/\D/g, '');
+  if (digits.length < 5) {
+    return unknown;
+  }
+  try {
+    const access = await getQboAccess();
+    if (!access) {
+      return unknown;
+    }
+    const docNumbers = [digits, `SO${digits}`, `SO-${digits}`].map((n) => `'${n}'`).join(', ');
+    const linkedDocs = async (entity: 'SalesOrder' | 'Estimate'): Promise<string[]> => {
+      try {
+        const rows = await fetchQueryAll<{ Id?: string }>(access, entity, '*', `DocNumber IN (${docNumbers})`);
+        return rows.map((r) => `${entity}:${r.Id}`);
+      } catch (error) {
+        // The number written on the invoice is still checked
+        console.error(`[QBO Invoice Lookup] ${entity} could not be read:`, error);
+        return [];
+      }
+    };
+    const [invoices, salesOrders, estimates] = await Promise.all([
+      fetchQueryAll<QboInvoice>(access, 'Invoice', '*', "TxnDate >= '2000-01-01'", 'enhancedAllCustomFields'),
+      linkedDocs('SalesOrder'),
+      linkedDocs('Estimate'),
+    ]);
+    const matches = matchInvoicesToOrder(invoices, digits, new Set([...salesOrders, ...estimates]));
+    return {
+      checked: true,
+      found: matches.length > 0,
+      invoiceNumbers: matches.map((i) => i.DocNumber).filter((n): n is string => !!n),
+    };
+  } catch (error) {
+    console.error('[QBO Invoice Lookup] failed:', error);
+    return unknown;
+  }
 }

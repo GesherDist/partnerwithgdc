@@ -369,6 +369,25 @@ export async function updateSalesOrderProductSource(
 }
 
 /**
+ * Is there already a QuickBooks invoice for this order? Read-only, used by the
+ * Edit Prices dialog so the user knows the invoice must be changed by hand.
+ */
+export async function checkSalesOrderQboInvoice(
+  orderId: string
+): Promise<ActionResult<{ checked: boolean; found: boolean; invoiceNumbers: string[] }>> {
+  const auth = await authorize('orders.edit');
+  if (!auth.ok) {
+    return auth.result;
+  }
+  const order = await salesOrderService.getById(orderId);
+  if (!order.success || !order.data) {
+    return { success: false, error: 'Sales order not found' };
+  }
+  const { findQboInvoicesForOrder } = await import('../services/qbo-invoice-close.service');
+  return { success: true, data: await findQboInvoicesForOrder(order.data.orderNumber) };
+}
+
+/**
  * Change line prices on an order in any status (Edit Prices dialog).
  * Amounts are in cents. `warning` is set when the order is already invoiced.
  */

@@ -551,7 +551,7 @@ export const salesOrderService = {
       // Invoices are raised in QuickBooks, so an invoiced order may have none here
       const warning =
         existing.status === 'invoiced'
-          ? 'This order is already invoiced. Update the invoice in QuickBooks too so it matches the new prices.'
+          ? `${existing.orderNumber} price updated in ERP. This order is already invoiced, so please update ${existing.qboInvoiceNumber ? `invoice ${existing.qboInvoiceNumber}` : 'the invoice'} manually in QuickBooks.`
           : count
             ? 'This order already has an invoice. Update the invoice too so it matches the new prices.'
             : undefined;
